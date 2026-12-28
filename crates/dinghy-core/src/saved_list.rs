@@ -328,8 +328,8 @@ pub struct SavedList {
     /// `None` when the list can't be used this run (the [`Problem`] says why). Changes are then
     /// simply not remembered, and BitDinghy otherwise works normally.
     connection: Option<Connection>,
-    /// Held for as long as the list is open. Closing the file releases the lock.
-    _lock: File,
+    /// Held for as long as the list is open.
+    _lock: ListLock,
 }
 
 impl SavedList {
@@ -818,8 +818,22 @@ fn path_text(path: &Path) -> Result<&str> {
     })
 }
 
+/// The "only one BitDinghy at a time" lock. It is released on purpose, not just by closing the
+/// file: on Linux, a program that is being started at that very moment (a file manager, a
+/// browser) briefly holds a copy of the open file, and the lock would live on until it lets go. The
+/// next BitDinghy was then told "already running" (found by an occasional test failure on the
+/// build server).
+struct ListLock(File);
+
+impl Drop for ListLock {
+    fn drop(&mut self) {
+        // If this fails, closing the file releases the lock.
+        let _ = self.0.unlock();
+    }
+}
+
 /// Takes the "only one BitDinghy at a time" lock that sits next to the list.
-fn take_lock(list_path: &Path) -> Result<File> {
+fn take_lock(list_path: &Path) -> Result<ListLock> {
     let lock_path = with_suffix(list_path, ".lock");
     let file = OpenOptions::new()
         .create(true)
@@ -833,7 +847,7 @@ fn take_lock(list_path: &Path) -> Result<File> {
             ))
         })?;
     match file.try_lock() {
-        Ok(()) => Ok(file),
+        Ok(()) => Ok(ListLock(file)),
         Err(TryLockError::WouldBlock) => Err(Error::AlreadyRunning),
         Err(TryLockError::Error(e)) => Err(Error::SavedList(format!(
             "BitDinghy couldn't lock {}: {e}",

@@ -487,14 +487,11 @@ fn opener_text(kind: Kind, opener: &Opener, this_exe: Option<&Path>) -> (String,
     }
 }
 
-/// Whether `exe` is this program (Windows doesn't care about upper and lower case in paths).
+/// Whether `exe` is this program. `exe` always comes from Windows' own settings, and Windows
+/// doesn't care about upper and lower case in paths.
 fn same_exe(exe: &Path, this_exe: Option<&Path>) -> bool {
     this_exe.is_some_and(|this| {
-        if cfg!(windows) {
-            exe.to_string_lossy().to_lowercase() == this.to_string_lossy().to_lowercase()
-        } else {
-            exe == this
-        }
+        exe.to_string_lossy().to_lowercase() == this.to_string_lossy().to_lowercase()
     })
 }
 
