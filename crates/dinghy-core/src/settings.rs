@@ -89,6 +89,17 @@ pub struct Settings {
     /// it (the standard), stop right away, or stop once "Check files" finds it complete.
     #[serde(skip_serializing_if = "WhenFinished::is_standard")]
     pub when_finished: WhenFinished,
+    /// The window's theme color (added in 0.2.0): BitDinghy's green (the standard), or another.
+    #[serde(skip_serializing_if = "ThemeColor::is_standard")]
+    pub theme: ThemeColor,
+    /// Keep the computer from going to sleep while something is downloading (added in 0.2.0; on
+    /// unless turned off). See [`crate::awake`].
+    #[serde(skip_serializing_if = "is_true")]
+    pub keep_awake: bool,
+    /// Flash the window's taskbar button when a download finishes while another program is in
+    /// front (added in 0.2.0; on unless turned off).
+    #[serde(skip_serializing_if = "is_true")]
+    pub finished_alert: bool,
 }
 
 /// What happens when a download is finished (every piece is checked as it arrives, so a finished
@@ -187,6 +198,68 @@ impl From<Look> for String {
     }
 }
 
+/// The window's theme color. It goes with either [`Look`] (dark or light).
+///
+/// Saved as a word (`"pink"`); a word this version doesn't know reads as the standard green.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(from = "String", into = "String")]
+pub enum ThemeColor {
+    /// BitDinghy's own color, and the standard.
+    #[default]
+    Green,
+    Teal,
+    Blue,
+    Purple,
+    Pink,
+    Orange,
+    Gold,
+}
+
+impl ThemeColor {
+    /// Every theme, in the order Settings shows them.
+    pub const ALL: [ThemeColor; 7] = [
+        ThemeColor::Green,
+        ThemeColor::Teal,
+        ThemeColor::Blue,
+        ThemeColor::Purple,
+        ThemeColor::Pink,
+        ThemeColor::Orange,
+        ThemeColor::Gold,
+    ];
+
+    fn is_standard(&self) -> bool {
+        *self == ThemeColor::Green
+    }
+
+    /// Its name, as Settings shows it.
+    pub fn name(self) -> &'static str {
+        match self {
+            ThemeColor::Green => "Green",
+            ThemeColor::Teal => "Teal",
+            ThemeColor::Blue => "Blue",
+            ThemeColor::Purple => "Purple",
+            ThemeColor::Pink => "Pink",
+            ThemeColor::Orange => "Orange",
+            ThemeColor::Gold => "Gold",
+        }
+    }
+}
+
+impl From<String> for ThemeColor {
+    fn from(word: String) -> Self {
+        ThemeColor::ALL
+            .into_iter()
+            .find(|theme| theme.name().eq_ignore_ascii_case(word.trim()))
+            .unwrap_or_default()
+    }
+}
+
+impl From<ThemeColor> for String {
+    fn from(theme: ThemeColor) -> Self {
+        theme.name().to_ascii_lowercase()
+    }
+}
+
 /// The lowest port that can be chosen (lower ones belong to well-known services).
 pub const MIN_LISTEN_PORT: u16 = 1024;
 
@@ -246,6 +319,9 @@ impl Default for Settings {
             look: Look::Dark,
             asked_about_default_app: false,
             when_finished: WhenFinished::KeepSharing,
+            theme: ThemeColor::Green,
+            keep_awake: true,
+            finished_alert: true,
         }
     }
 }
@@ -433,6 +509,17 @@ impl SettingsStore {
             Err(ParseFailure::Newer(found)) => defaults(Some(Problem::NewerVersion { found })),
             Err(ParseFailure::Invalid(reason)) => self.set_aside(reason),
         }
+    }
+
+    /// The settings as they are in the file right now, or `None` if there is no file or it can't be
+    /// used. Unlike [`SettingsStore::load`] it never touches the file, so it is safe to call again
+    /// and again while the program runs (somebody may be in the middle of editing it).
+    pub fn peek(&self) -> Option<Settings> {
+        if std::fs::metadata(&self.path).ok()?.len() > MAX_FILE_BYTES {
+            return None;
+        }
+        let text = std::fs::read_to_string(&self.path).ok()?;
+        parse_and_migrate(&text, MIGRATIONS).ok()
     }
 
     /// Renames a file we can't understand to `settings.toml.broken-<time>` so nothing is lost,
@@ -728,6 +815,74 @@ mod tests {
         let loaded = store.load();
         assert_eq!(loaded.problem, None);
         assert_eq!(loaded.settings.when_finished, WhenFinished::KeepSharing);
+    }
+
+    #[test]
+    fn every_theme_is_remembered_and_green_is_the_standard() {
+        let work = tempfile::tempdir().unwrap();
+        let store = store_in(work.path());
+        assert_eq!(store.load().settings.theme, ThemeColor::Green);
+        for theme in ThemeColor::ALL {
+            let settings = Settings {
+                theme,
+                ..Settings::default()
+            };
+            store.save(&settings).unwrap();
+            assert_eq!(store.load().settings.theme, theme);
+        }
+        store.save(&Settings::default()).unwrap();
+        let text = std::fs::read_to_string(store.path()).unwrap();
+        assert!(
+            !text.contains("theme"),
+            "the standard isn't written: {text}"
+        );
+        // A theme from a newer version: green, and the other settings are kept.
+        std::fs::write(
+            store.path(),
+            "version = 1\ntheme = \"tartan\"\nupnp = true\n",
+        )
+        .unwrap();
+        let loaded = store.load();
+        assert_eq!(loaded.problem, None);
+        assert_eq!(loaded.settings.theme, ThemeColor::Green);
+        assert!(loaded.settings.upnp);
+    }
+
+    #[test]
+    fn staying_awake_and_the_alert_are_on_unless_turned_off() {
+        let work = tempfile::tempdir().unwrap();
+        let store = store_in(work.path());
+        let standard = store.load().settings;
+        assert!(standard.keep_awake && standard.finished_alert);
+        store.save(&standard).unwrap();
+        let text = std::fs::read_to_string(store.path()).unwrap();
+        for word in ["keep_awake", "finished_alert"] {
+            assert!(!text.contains(word), "the standard isn't written: {text}");
+        }
+        let settings = Settings {
+            keep_awake: false,
+            finished_alert: false,
+            ..Settings::default()
+        };
+        store.save(&settings).unwrap();
+        assert_eq!(store.load().settings, settings);
+    }
+
+    #[test]
+    fn peeking_never_touches_the_file() {
+        let work = tempfile::tempdir().unwrap();
+        let store = store_in(work.path());
+        assert_eq!(store.peek(), None, "no file yet");
+        let settings = Settings {
+            upnp: true,
+            ..Settings::default()
+        };
+        store.save(&settings).unwrap();
+        assert_eq!(store.peek(), Some(settings));
+        // Half-typed by hand: `load` would move it aside; `peek` leaves it alone.
+        std::fs::write(store.path(), "upnp = tr").unwrap();
+        assert_eq!(store.peek(), None);
+        assert_eq!(std::fs::read_to_string(store.path()).unwrap(), "upnp = tr");
     }
 
     #[test]

@@ -142,6 +142,21 @@ impl Profile {
         self.change(|settings| settings.look = look)
     }
 
+    /// Remembers the window's theme color.
+    pub fn set_theme(&mut self, theme: crate::settings::ThemeColor) -> Result<()> {
+        self.change(|settings| settings.theme = theme)
+    }
+
+    /// Remembers whether to keep the computer from sleeping while something is downloading.
+    pub fn set_keep_awake(&mut self, keep_awake: bool) -> Result<()> {
+        self.change(|settings| settings.keep_awake = keep_awake)
+    }
+
+    /// Remembers whether the taskbar button flashes when a download finishes.
+    pub fn set_finished_alert(&mut self, finished_alert: bool) -> Result<()> {
+        self.change(|settings| settings.finished_alert = finished_alert)
+    }
+
     /// Remembers that the window has asked once about opening links with BitDinghy.
     pub fn set_asked_about_default_app(&mut self) -> Result<()> {
         self.change(|settings| settings.asked_about_default_app = true)
@@ -202,6 +217,19 @@ impl Profile {
             settings.listen_port = port;
             settings.upnp = upnp;
         })
+    }
+
+    /// Reads the settings file again, in case `dinghy settings set` changed it while this program
+    /// was open. Returns whether anything is different now.
+    pub fn refresh(&mut self) -> bool {
+        let Some(fresh) = self.store.as_ref().and_then(SettingsStore::peek) else {
+            return false;
+        };
+        if fresh == self.settings {
+            return false;
+        }
+        self.settings = fresh;
+        true
     }
 
     /// Changes the settings and saves them; the change is only kept if it was saved.
@@ -308,6 +336,23 @@ mod tests {
         let later = profile_in(work.path());
         assert!(later.settings().allow_http_links);
         assert_eq!(later.settings().max_active_downloads, 7);
+    }
+
+    #[test]
+    fn an_open_window_notices_a_change_made_with_the_command_line() {
+        let work = tempfile::tempdir().unwrap();
+        let mut window = profile_in(work.path());
+        assert!(!window.refresh(), "no settings file yet");
+        let mut command_line = profile_in(work.path());
+        command_line.set_speed_limits(500, 0).unwrap();
+        assert!(window.refresh());
+        assert_eq!(window.settings().download_limit_kib, 500);
+        assert!(!window.refresh(), "nothing changed since");
+        // A file somebody is in the middle of editing changes nothing, and is left alone.
+        std::fs::write(work.path().join(FILE_NAME), "download_limit_kib = ").unwrap();
+        assert!(!window.refresh());
+        assert_eq!(window.settings().download_limit_kib, 500);
+        assert!(work.path().join(FILE_NAME).exists());
     }
 
     #[test]

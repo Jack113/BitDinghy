@@ -70,6 +70,10 @@ pub enum Error {
     #[error("{0}")]
     Remote(String),
 
+    /// "Check for updates" didn't get an answer. The message says why.
+    #[error("{0}")]
+    Update(String),
+
     /// The download folder's drive can't hold one of the download's files (FAT32: 4 GB at most).
     #[error(
         "BitDinghy didn't start this download because the drive {drive} uses {format}, which \

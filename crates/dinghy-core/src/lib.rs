@@ -9,6 +9,7 @@
 
 use std::path::PathBuf;
 
+pub mod awake;
 pub mod crash;
 pub mod data_dir;
 pub mod days;
@@ -29,6 +30,7 @@ pub mod safety;
 pub mod saved_list;
 pub mod settings;
 pub mod torrent_file;
+pub mod update;
 pub mod web_link;
 
 pub use data_dir::{DataDir, DataKind};

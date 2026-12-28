@@ -8,6 +8,7 @@ use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
 use clap::{Args, Parser, Subcommand, ValueEnum};
+use dinghy_core::awake::Keeper;
 use dinghy_core::display::{
     format_bytes, format_eta, format_speed, fraction, history_line, ratio_text, waiting_text,
 };
@@ -182,6 +183,8 @@ enum SettingKey {
     /// When a download is finished: "keep-sharing" (standard), "stop" (right away), or
     /// "stop-after-check" (once "dinghy check" finds it complete)
     WhenFinished,
+    /// Keep the computer from going to sleep while something is downloading: "on" or "off"
+    KeepAwake,
 }
 
 #[derive(Args)]
@@ -356,6 +359,14 @@ fn show_settings(profile: &Profile) {
             "off  (the router is left alone)"
         }
     );
+    println!(
+        "keep-awake:  {}",
+        if settings.keep_awake {
+            "on  (the computer doesn't go to sleep while something is downloading)"
+        } else {
+            "off  (the computer may go to sleep during a download)"
+        }
+    );
     println!("encryption:  not available yet");
     println!("  {}", dinghy_core::ENCRYPTION_NOTE);
     println!(
@@ -436,6 +447,13 @@ async fn settings(args: SettingsArgs) -> ExitCode {
             Some(choice) => profile.set_when_finished(choice),
             None => {
                 eprintln!("when-finished is \"keep-sharing\", \"stop\" or \"stop-after-check\".");
+                return ExitCode::FAILURE;
+            }
+        },
+        SettingKey::KeepAwake => match on_or_off(&value) {
+            Some(keep_awake) => profile.set_keep_awake(keep_awake),
+            None => {
+                eprintln!("keep-awake is \"on\" or \"off\".");
                 return ExitCode::FAILURE;
             }
         },
@@ -527,6 +545,8 @@ async fn settings(args: SettingsArgs) -> ExitCode {
                 | SettingKey::AcceptIncoming
                 | SettingKey::ListenPort
                 | SettingKey::Upnp => None,
+                // The window reads its settings again every few seconds and uses this itself.
+                SettingKey::KeepAwake => None,
                 SettingKey::AllowHttpLinks => Some(remote::Command::SetAllowHttpLinks {
                     allow: profile.settings().allow_http_links,
                 }),
@@ -549,7 +569,7 @@ async fn settings(args: SettingsArgs) -> ExitCode {
                     })
                 }
             };
-            let at_next_start = live.is_none();
+            let at_next_start = live.is_none() && !matches!(key, SettingKey::KeepAwake);
             let window = window_client(&profile).await.ok().flatten();
             let window_open = window.is_some();
             let told_window = match (live, window) {
@@ -1495,6 +1515,7 @@ async fn get(mut args: GetArgs) -> ExitCode {
     println!("Saving to {}", folder.display());
 
     let mut printer = ProgressPrinter::new();
+    let mut keeper = Keeper::default();
     let mut ticker = tokio::time::interval(Duration::from_millis(500));
     let ctrl_c = tokio::signal::ctrl_c();
     tokio::pin!(ctrl_c);
@@ -1505,6 +1526,11 @@ async fn get(mut args: GetArgs) -> ExitCode {
                 let Some(snapshot) = engine.snapshot().into_iter().find(|s| s.id == id) else {
                     continue;
                 };
+                keeper.update(
+                    profile.settings().keep_awake,
+                    std::slice::from_ref(&snapshot),
+                    Instant::now(),
+                );
                 if let Some(code) = show_progress(&mut printer, &snapshot, &folder) {
                     break code;
                 }

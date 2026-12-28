@@ -478,6 +478,24 @@ fn pause_and_resume_change_the_saved_list() {
 }
 
 #[test]
+fn staying_awake_can_be_turned_off_and_is_remembered() {
+    let data = tempfile::tempdir().unwrap();
+    let stdout = assert_success(&dinghy_output(data.path(), &["settings"]));
+    assert!(stdout.contains("keep-awake:  on"), "{stdout}");
+    let set = |value| dinghy_output(data.path(), &["settings", "set", "keep-awake", value]);
+    assert_success(&set("off"));
+    let stdout = assert_success(&dinghy_output(data.path(), &["settings"]));
+    assert!(stdout.contains("keep-awake:  off"), "{stdout}");
+    let output = set("sometimes");
+    assert!(!output.status.success());
+    let stderr = text(&output.stderr);
+    assert!(
+        stderr.contains("keep-awake is \"on\" or \"off\""),
+        "{stderr}"
+    );
+}
+
+#[test]
 fn a_number_that_is_not_in_the_list_is_explained() {
     let data = tempfile::tempdir().unwrap();
     save_one_download(data.path(), "Example");
