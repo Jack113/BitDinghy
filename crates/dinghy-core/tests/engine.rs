@@ -1858,7 +1858,15 @@ async fn sharing_stops_at_the_ratio_limit_stays_stopped_and_can_share_again() {
         stopped.uploaded_bytes >= 500_000,
         "it shared at least half its size: {stopped:?}"
     );
-    let saved = dinghy_core::SavedList::read(&list).unwrap();
+    // It is written to the saved list a moment after it shows, so give that a moment too.
+    let mut saved = dinghy_core::SavedList::read(&list).unwrap();
+    for _ in 0..50 {
+        if saved[0].sharing == dinghy_core::Sharing::StoppedByLimit {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        saved = dinghy_core::SavedList::read(&list).unwrap();
+    }
     assert_eq!(saved[0].sharing, dinghy_core::Sharing::StoppedByLimit);
     assert!(saved[0].finished_at.is_some());
     sharing_run.shutdown().await;
