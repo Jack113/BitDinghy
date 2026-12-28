@@ -129,15 +129,13 @@ impl AnimatedLogo {
         }
 
         // The name's two parts, to know how wide everything is.
-        let palette = brand::palette(ui.ctx().theme());
+        let palette = brand::palette(ui.ctx());
+        // The logo stays BitDinghy's green, whichever theme is chosen.
+        let green = brand::logo_green(ui.ctx().theme());
         let name_galley = |size: f32| {
             let mut job = egui::text::LayoutJob::default();
             let font = brand::semibold(size);
-            job.append(
-                "Bit",
-                0.0,
-                egui::TextFormat::simple(font.clone(), palette.accent),
-            );
+            job.append("Bit", 0.0, egui::TextFormat::simple(font.clone(), green));
             job.append("Dinghy", 0.0, egui::TextFormat::simple(font, palette.text));
             ui.painter().layout_job(job)
         };

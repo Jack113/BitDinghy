@@ -5,23 +5,28 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod brand;
+mod file_list;
 mod logo;
+mod watch;
 mod widgets;
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::Path;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
+use dinghy_core::awake;
 use dinghy_core::default_app::{self, Kind, Opener};
 use dinghy_core::display::{
     format_bytes, format_eta, format_speed, fraction, history_line, sharing_text, waiting_text,
 };
 use dinghy_core::input::{self, Input};
-use dinghy_core::settings::{Look, MAX_ACTIVE_DOWNLOADS_LIMIT, MAX_SPEED_LIMIT_KIB, WhenFinished};
+use dinghy_core::settings::{
+    Look, MAX_ACTIVE_DOWNLOADS_LIMIT, MAX_SPEED_LIMIT_KIB, Settings, ThemeColor, WhenFinished,
+};
 use dinghy_core::{
     DayTotal, DownloadId, DownloadSnapshot, DownloadStatus, Engine, FileChoice, Move, Profile,
-    days, remote,
+    days, remote, update,
 };
 use eframe::egui;
 use widgets::{Tone, banner, button, card, card_title, primary_button, quiet_button, spinner};
@@ -29,17 +34,17 @@ use widgets::{Tone, banner, button, card, card_title, primary_button, quiet_butt
 /// The brand's error color for the current theme (light or dark), so it stays readable on both
 /// backgrounds.
 fn error_color(ui: &egui::Ui) -> egui::Color32 {
-    brand::palette(ui.ctx().theme()).danger
+    brand::palette(ui.ctx()).danger
 }
 
 /// The brand's warning color for the current theme.
 fn warning_color(ui: &egui::Ui) -> egui::Color32 {
-    brand::palette(ui.ctx().theme()).warning
+    brand::palette(ui.ctx()).warning
 }
 
 /// Teal: something is in progress.
 fn info_color(ui: &egui::Ui) -> egui::Color32 {
-    brand::palette(ui.ctx().theme()).info
+    brand::palette(ui.ctx()).info
 }
 
 /// A speed-limit number box (KiB/s). Returns whether the person has finished changing it (not in
@@ -56,8 +61,8 @@ fn limit_box(ui: &mut egui::Ui, kib: &mut u32) -> bool {
 /// The History page (M14): today's and the last 30 days' totals, speeds of the last ten minutes,
 /// each day's totals, and downloads that were removed.
 fn draw_history_page(ui: &mut egui::Ui, engine: &Engine) {
-    let palette = brand::palette(ui.ctx().theme());
-    let (down_color, up_color) = (palette.accent, palette.info);
+    let palette = brand::palette(ui.ctx());
+    let (down_color, up_color) = (palette.accent, palette.upload);
     let today = days::today();
     let totals = engine.daily_totals(30);
     let sums = day_sums(&totals, today);
@@ -244,14 +249,19 @@ fn crash_notice_text(folder: &Path) -> String {
     )
 }
 
-/// Opens a folder in Explorer (or the desktop's file manager).
-fn open_folder(folder: &Path) {
+/// Opens a folder in Explorer (or the desktop's file manager). Returns whether it is there.
+/// Only ever a folder: Explorer would run a file it is given.
+fn open_folder(folder: &Path) -> bool {
+    if !folder.is_dir() {
+        return false;
+    }
     let program = if cfg!(windows) {
         "explorer"
     } else {
         "xdg-open"
     };
     let _ = std::process::Command::new(program).arg(folder).spawn();
+    true
 }
 
 /// Opens a web page in the person's own browser. Only BitDinghy's own fixed `https://` links
@@ -356,6 +366,16 @@ fn sharing_limits_text(ratio_percent: u32, minutes: u32) -> String {
     }
 }
 
+const COLORS_SAVED: &str = "Saved: the new colors are used from now on.";
+
+/// The line along the bottom of the Settings page after a change: `saved`, or what went wrong.
+fn said_saved(result: dinghy_core::Result<()>, saved: &str) -> (String, bool) {
+    match result {
+        Ok(()) => (saved.to_string(), false),
+        Err(error) => (error.to_string(), true),
+    }
+}
+
 /// The three choices for "when a download is finished", as the Settings page shows them.
 const WHEN_FINISHED_CHOICES: [(WhenFinished, &str); 3] = [
     (
@@ -368,6 +388,20 @@ const WHEN_FINISHED_CHOICES: [(WhenFinished, &str); 3] = [
         "Stop it once \"Check files\" finds it complete and correct",
     ),
 ];
+
+/// The answer to "Check for updates".
+fn update_text(answer: update::Answer) -> String {
+    match answer {
+        update::Answer::Newest => {
+            format!("You have the newest version ({}).", dinghy_core::VERSION)
+        }
+        update::Answer::Newer(version) => format!(
+            "BitDinghy {version} is out (this is {}). To update: close BitDinghy, then unzip the \
+             new one over it. Your settings and downloads stay.",
+            dinghy_core::VERSION
+        ),
+    }
+}
 
 /// What a new "when a download is finished" choice means, after a change.
 fn when_finished_text(choice: WhenFinished) -> &'static str {
@@ -564,9 +598,63 @@ struct BitDinghyApp {
     page: Page,
     /// Ask once "Open magnet links and .torrent files with BitDinghy?" (decided at start).
     asking_about_default_app: bool,
+    /// The settings the boxes above were last filled from (see `follow_settings`).
+    shown_settings: Settings,
+    /// When the settings file was last looked at, and when `logic` last did its work.
+    settings_read: Instant,
+    last_look: Instant,
+    /// The text in each open file list's filter box.
+    file_filters: HashMap<DownloadId, String>,
+    /// The last presses on each download's main button, so a double-click counts once.
+    presses: watch::Presses,
+    /// Notices downloads that finish, to flash the taskbar button.
+    finished_watch: watch::FinishedWatch,
+    /// Keeps Windows awake while something is downloading.
+    keeper: awake::Keeper,
+    /// "Check for updates": the question on its way, and the last answer.
+    asking_for_update: Option<tokio::task::JoinHandle<dinghy_core::Result<update::Answer>>>,
+    update_answer: Option<Result<update::Answer, String>>,
     /// The answer to a question in a banner (the message, and whether it is an error), shown
     /// until the person presses OK.
     notice: Option<(String, bool)>,
+}
+
+/// How often the window looks at the downloads for things to do beside drawing (see `logic`).
+const LOOK_EVERY: Duration = Duration::from_millis(500);
+
+/// How often it looks whether `dinghy settings set` changed a setting.
+const READ_SETTINGS_EVERY: Duration = Duration::from_secs(2);
+
+/// The settings as the boxes on the Settings page show them.
+fn folder_in(settings: &Settings) -> String {
+    settings.download_dir_or_default().display().to_string()
+}
+
+fn limits_in(settings: &Settings) -> (u32, u32) {
+    (settings.download_limit_kib, settings.upload_limit_kib)
+}
+
+fn sharing_in(settings: &Settings) -> (f64, u32) {
+    (
+        f64::from(settings.stop_sharing_ratio_percent) / 100.0,
+        settings.stop_sharing_after_minutes,
+    )
+}
+
+fn connections_in(settings: &Settings) -> (bool, u16, bool) {
+    (
+        settings.accept_incoming,
+        settings.listen_port,
+        settings.upnp,
+    )
+}
+
+/// Gives a box its new value when the setting behind it changed, unless the person is in the
+/// middle of changing the box (it then differs from the old value).
+fn follow<T: PartialEq>(shown: &mut T, old: T, new: T) {
+    if *shown == old {
+        *shown = new;
+    }
 }
 
 /// A web link to a `.torrent` file being fetched in the background, so the window never freezes.
@@ -589,7 +677,11 @@ struct Running {
 impl BitDinghyApp {
     fn new(creation_context: &eframe::CreationContext<'_>, opened_with: Option<String>) -> Self {
         let profile = Profile::load();
-        brand::apply(&creation_context.egui_ctx, profile.settings().look);
+        brand::apply(
+            &creation_context.egui_ctx,
+            profile.settings().look,
+            profile.settings().theme,
+        );
         let logos = brand::Logos::load(&creation_context.egui_ctx);
         let animated_logo = logo::AnimatedLogo::load(&creation_context.egui_ctx);
 
@@ -615,25 +707,7 @@ impl BitDinghyApp {
         };
         let crash_reports =
             dinghy_core::crash::unseen_reports(profile.data_dir().map(|dir| dir.path()));
-        let max_active_choice = profile.settings().max_active_downloads;
-        let connections_choice = (
-            profile.settings().accept_incoming,
-            profile.settings().listen_port,
-            profile.settings().upnp,
-        );
-        let sharing_choice = (
-            f64::from(profile.settings().stop_sharing_ratio_percent) / 100.0,
-            profile.settings().stop_sharing_after_minutes,
-        );
-        let limits_choice = (
-            profile.settings().download_limit_kib,
-            profile.settings().upload_limit_kib,
-        );
-        let folder_text = profile
-            .settings()
-            .download_dir_or_default()
-            .display()
-            .to_string();
+        let shown_settings = profile.settings().clone();
         let asking_about_default_app = {
             let place = default_app::Place::real();
             should_ask_about_default_app(
@@ -660,17 +734,26 @@ impl BitDinghyApp {
             animated_logo,
             link: String::new(),
             link_problem: None,
-            folder_text,
+            folder_text: folder_in(&shown_settings),
             settings_message: None,
             control_message: None,
             confirming_remove: None,
             showing_files: HashSet::new(),
             crash_reports,
             offers: opened_with.into_iter().collect(),
-            max_active_choice,
-            limits_choice,
-            sharing_choice,
-            connections_choice,
+            max_active_choice: shown_settings.max_active_downloads,
+            limits_choice: limits_in(&shown_settings),
+            sharing_choice: sharing_in(&shown_settings),
+            connections_choice: connections_in(&shown_settings),
+            shown_settings,
+            settings_read: Instant::now(),
+            last_look: Instant::now(),
+            file_filters: HashMap::new(),
+            presses: watch::Presses::default(),
+            finished_watch: watch::FinishedWatch::default(),
+            keeper: awake::Keeper::default(),
+            asking_for_update: None,
+            update_answer: None,
             channel_problem,
             fetching: None,
             running: Vec::new(),
@@ -783,11 +866,13 @@ impl BitDinghyApp {
         };
         let outcome = match control {
             Control::Pause(id) => {
+                self.presses.pressed(id, false, Instant::now());
                 let engine = engine.clone();
                 self.run(id, async move { engine.pause(id).await.map(|()| None) });
                 return;
             }
             Control::Resume(id) => {
+                self.presses.pressed(id, true, Instant::now());
                 let engine = engine.clone();
                 self.run(id, async move { engine.resume(id).await.map(|()| None) });
                 return;
@@ -801,11 +886,22 @@ impl BitDinghyApp {
                 Ok(None)
             }
             Control::ToggleFiles(id) => {
+                self.file_filters.remove(&id);
                 if !self.showing_files.remove(&id) {
                     self.showing_files.insert(id);
                 }
                 Ok(None)
             }
+            Control::OpenFolder(folder) => Ok((!open_folder(&folder)).then(|| {
+                (
+                    format!(
+                        "{} isn't there any more (moved, deleted, or on a drive that isn't \
+                         connected).",
+                        folder.display()
+                    ),
+                    true,
+                )
+            })),
             Control::Check(id) => {
                 let engine = engine.clone();
                 self.run(id, async move { engine.check(id).await.map(|()| None) });
@@ -858,6 +954,7 @@ impl BitDinghyApp {
             .partition(|running| running.task.is_finished());
         self.running = still;
         for running in finished {
+            self.presses.done(running.id, Instant::now());
             let outcome = match self.runtime.block_on(running.task) {
                 Ok(outcome) => outcome,
                 Err(_) => Ok(Some(("That stopped unexpectedly.".to_string(), true))),
@@ -872,6 +969,88 @@ impl BitDinghyApp {
             Ok(Some(message)) => Some(message),
             Err(error) => Some((error.to_string(), true)),
         };
+    }
+
+    /// Fills the boxes on the Settings page again when a setting behind them changed: with
+    /// `dinghy settings set` while the window is open, or together with another setting. Without
+    /// this the page showed the old value, and even saved it back later.
+    fn follow_settings(&mut self, ctx: &egui::Context) {
+        let new = self.profile.settings().clone();
+        if new == self.shown_settings {
+            return;
+        }
+        let old = std::mem::replace(&mut self.shown_settings, new.clone());
+        follow(&mut self.folder_text, folder_in(&old), folder_in(&new));
+        follow(
+            &mut self.max_active_choice,
+            old.max_active_downloads,
+            new.max_active_downloads,
+        );
+        follow(&mut self.limits_choice, limits_in(&old), limits_in(&new));
+        follow(&mut self.sharing_choice, sharing_in(&old), sharing_in(&new));
+        follow(
+            &mut self.connections_choice,
+            connections_in(&old),
+            connections_in(&new),
+        );
+        if new.look != old.look {
+            brand::set_look(ctx, new.look);
+        }
+        if new.theme != old.theme {
+            brand::set_theme_color(ctx, new.theme);
+        }
+    }
+
+    /// Takes the answer to "Check for updates" when it has arrived.
+    fn collect_update(&mut self) {
+        if let Some(asking) = self
+            .asking_for_update
+            .take_if(|asking| asking.is_finished())
+        {
+            self.update_answer = Some(match self.runtime.block_on(asking) {
+                Ok(answer) => answer.map_err(|error| error.to_string()),
+                Err(_) => Err("Asking for the newest version stopped unexpectedly.".to_string()),
+            });
+        }
+    }
+
+    /// "Check for updates" on the Settings page, with its answer.
+    fn draw_update_check(&mut self, ui: &mut egui::Ui) {
+        ui.horizontal(|ui| {
+            let asking = self.asking_for_update.is_some();
+            let pressed = ui
+                .add_enabled_ui(!asking, |ui| button(ui, "Check for updates"))
+                .inner
+                .on_hover_text(
+                    "Asks GitHub, once, which BitDinghy is the newest. BitDinghy never checks by \
+                     itself, and nothing is downloaded or installed.",
+                )
+                .clicked();
+            if pressed {
+                self.update_answer = None;
+                self.asking_for_update = Some(self.runtime.spawn(update::check()));
+            }
+            if asking {
+                spinner(ui);
+                ui.colored_label(info_color(ui), "Asking GitHub...");
+            }
+            let newer = matches!(self.update_answer, Some(Ok(update::Answer::Newer(_))));
+            let failed = matches!(self.update_answer, Some(Err(_)));
+            if newer && primary_button(ui, "Open the download page").clicked()
+                || failed && quiet_button(ui, "Open the releases page").clicked()
+            {
+                open_web_page(update::NEWEST_RELEASE_PAGE);
+            }
+        });
+        match &self.update_answer {
+            Some(Ok(answer)) => {
+                ui.label(update_text(*answer));
+            }
+            Some(Err(problem)) => {
+                ui.colored_label(error_color(ui), problem);
+            }
+            None => {}
+        }
     }
 
     /// The first link another program asked to open, with Download and Not now.
@@ -1056,10 +1235,11 @@ impl BitDinghyApp {
                 return;
             };
             ui.small(limits_text(engine.speed_limits()));
-            let palette = brand::palette(ui.ctx().theme());
+            let palette = brand::palette(ui.ctx());
             let (down, up) = total_speeds(&engine.snapshot());
             ui.label(
-                egui::RichText::new(format!("{ARROW_UP} {}", format_speed(up))).color(palette.info),
+                egui::RichText::new(format!("{ARROW_UP} {}", format_speed(up)))
+                    .color(palette.upload),
             )
             .on_hover_text("Uploading (sharing), all downloads together");
             ui.label(
@@ -1084,6 +1264,10 @@ impl BitDinghyApp {
         let mut use_recommended = None;
         let mut default_app = None;
         let mut change_look = None;
+        let mut change_theme = None;
+        let mut change_keep_awake = None;
+        let mut change_finished_alert = None;
+        let mut browse = false;
         let mut change_when_finished = None;
         let fastest = self
             .engine
@@ -1117,12 +1301,15 @@ impl BitDinghyApp {
                     card_title(ui, "Downloads");
                     ui.horizontal(|ui| {
                         ui.label("Download folder:");
-                        // Room for the two buttons beside it, so the card never gets wider than
-                        // the page.
-                        let width = (ui.available_width() - 290.0).max(120.0);
-                        ui.add(
-                            egui::TextEdit::singleline(&mut self.folder_text).desired_width(width),
+                        let folder_box = ui.add(
+                            egui::TextEdit::singleline(&mut self.folder_text)
+                                .desired_width(ui.available_width()),
                         );
+                        save |= folder_box.lost_focus()
+                            && ui.input(|input| input.key_pressed(egui::Key::Enter));
+                    });
+                    ui.horizontal(|ui| {
+                        browse |= button(ui, "Browse...").clicked();
                         save |= button(ui, "Save").clicked();
                         use_standard |= quiet_button(ui, "Use the standard folder").clicked();
                     });
@@ -1157,6 +1344,31 @@ impl BitDinghyApp {
                     {
                         change_http = Some(allow_http);
                     }
+                    let mut keep_awake = self.profile.settings().keep_awake;
+                    if ui
+                        .checkbox(
+                            &mut keep_awake,
+                            "Keep the computer awake while something is downloading",
+                        )
+                        .on_hover_text(
+                            "The screen may still turn off, and Sleep and closing the lid still \
+                             work. If nothing arrives for 10 minutes, the computer may sleep.",
+                        )
+                        .changed()
+                    {
+                        change_keep_awake = Some(keep_awake);
+                    }
+                    let mut finished_alert = self.profile.settings().finished_alert;
+                    if ui
+                        .checkbox(
+                            &mut finished_alert,
+                            "Flash the taskbar button when a download finishes (not while you \
+                             are looking at this window)",
+                        )
+                        .changed()
+                    {
+                        change_finished_alert = Some(finished_alert);
+                    }
                 });
                 ui.add_space(8.0);
 
@@ -1187,7 +1399,7 @@ impl BitDinghyApp {
                             ui.label(dinghy_core::recommend::fastest_text(
                                 fastest.unwrap_or_default(),
                             ));
-                            ui.horizontal(|ui| {
+                            ui.horizontal_wrapped(|ui| {
                                 ui.label(recommended_text(&recommended));
                                 if button(ui, "Use these").clicked() {
                                     use_recommended = Some(recommended);
@@ -1214,7 +1426,7 @@ impl BitDinghyApp {
                         self.profile.settings().stop_sharing_after_minutes,
                     );
                     let mut settled = true;
-                    ui.horizontal(|ui| {
+                    ui.horizontal_wrapped(|ui| {
                         ui.label("Stop sharing a finished download at ratio");
                         let ratio = ui.add(
                             egui::DragValue::new(&mut self.sharing_choice.0)
@@ -1256,7 +1468,7 @@ impl BitDinghyApp {
                     );
                     let mut settled = true;
                     ui.add_enabled_ui(self.connections_choice.0, |ui| {
-                        ui.horizontal(|ui| {
+                        ui.horizontal_wrapped(|ui| {
                             ui.label("Port:");
                             let port = ui.add(egui::DragValue::new(&mut self.connections_choice.1));
                             settled &= !port.dragged() && !port.has_focus();
@@ -1328,8 +1540,20 @@ impl BitDinghyApp {
                 card(ui, |ui| {
                     card_title(ui, "Look");
                     let now = self.profile.settings().look;
+                    let theme_now = self.profile.settings().theme;
+                    ui.label("Theme:");
+                    ui.horizontal_wrapped(|ui| {
+                        for theme in ThemeColor::ALL {
+                            if widgets::theme_choice(ui, theme_now == theme, theme).clicked()
+                                && theme_now != theme
+                            {
+                                change_theme = Some(theme);
+                            }
+                        }
+                    });
+                    ui.add_space(4.0);
                     ui.horizontal(|ui| {
-                        ui.label("Colors:");
+                        ui.label("Background:");
                         for (look, label) in [
                             (Look::Dark, "Dark"),
                             (Look::Light, "Light"),
@@ -1368,6 +1592,7 @@ impl BitDinghyApp {
                             );
                         }
                     }
+                    self.draw_update_check(ui);
                     ui.horizontal(|ui| {
                         if let Some(dir) = self.profile.data_dir()
                             && quiet_button(ui, "Open data folder").clicked()
@@ -1399,15 +1624,46 @@ impl BitDinghyApp {
                 Err(error) => (error.to_string(), true),
             });
         }
+        // The new colors are used even when they can't be remembered.
         if let Some(look) = change_look {
             brand::set_look(ui.ctx(), look);
-            self.settings_message = Some(match self.profile.set_look(look) {
-                Ok(()) => (
-                    "Saved: the new colors are used from now on.".to_string(),
-                    false,
-                ),
-                Err(error) => (error.to_string(), true),
-            });
+            self.settings_message = Some(said_saved(self.profile.set_look(look), COLORS_SAVED));
+        }
+        if let Some(theme) = change_theme {
+            brand::set_theme_color(ui.ctx(), theme);
+            self.settings_message = Some(said_saved(self.profile.set_theme(theme), COLORS_SAVED));
+        }
+        if let Some(keep_awake) = change_keep_awake {
+            self.settings_message = Some(said_saved(
+                self.profile.set_keep_awake(keep_awake),
+                if keep_awake {
+                    "The computer stays awake while something is downloading, from now on."
+                } else {
+                    "The computer may go to sleep during a download, from now on."
+                },
+            ));
+        }
+        if let Some(finished_alert) = change_finished_alert {
+            self.settings_message = Some(said_saved(
+                self.profile.set_finished_alert(finished_alert),
+                if finished_alert {
+                    "The taskbar button flashes when a download finishes, from now on."
+                } else {
+                    "The taskbar button no longer flashes when a download finishes."
+                },
+            ));
+        }
+        if browse {
+            // Windows' own dialog, starting in the folder in the box. The window waits meanwhile.
+            let now = self.folder_text.trim().trim_matches('"').trim().to_string();
+            let chosen = rfd::FileDialog::new()
+                .set_title("Choose the download folder")
+                .set_directory(now)
+                .pick_folder();
+            if let Some(chosen) = chosen {
+                self.folder_text = chosen.display().to_string();
+                save = true;
+            }
         }
         if save || use_standard {
             self.save_download_folder(use_standard);
@@ -1640,11 +1896,16 @@ impl BitDinghyApp {
                     let movable = downloads.len() > 1;
                     // Greyed out while one of its actions is still running.
                     let busy = self.running.iter().any(|running| running.id == download.id);
+                    let view = CardView {
+                        confirming,
+                        files,
+                        filter: self.file_filters.entry(download.id).or_default(),
+                        movable,
+                        resting: self.presses.resting(download, Instant::now()),
+                    };
                     let pressed = card(ui, |ui| {
-                        ui.add_enabled_ui(!busy, |ui| {
-                            draw_download(ui, download, confirming, files, movable)
-                        })
-                        .inner
+                        ui.add_enabled_ui(!busy, |ui| draw_download(ui, download, view))
+                            .inner
                     });
                     clicked = pressed.or(clicked.take());
                     ui.add_space(8.0);
@@ -1657,7 +1918,58 @@ impl BitDinghyApp {
     }
 }
 
+impl BitDinghyApp {
+    /// Links from other programs (a browser, Explorer): a new one brings the window to the front,
+    /// also when it was minimized, and the person is asked (see `draw_offer`).
+    fn take_offers(&mut self, ctx: &egui::Context, engine: &Engine) {
+        let arrived = engine.take_offers();
+        if arrived.is_empty() {
+            return;
+        }
+        if ctx.input(|input| input.viewport().minimized) == Some(true) {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
+        }
+        ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+        self.offers.extend(arrived);
+    }
+
+    /// Keeps Windows awake while something is downloading, and flashes the taskbar button when a
+    /// download finishes while another program is in front.
+    fn watch_downloads(&mut self, ctx: &egui::Context, engine: &Engine, now: Instant) {
+        let downloads = engine.snapshot();
+        let settings = self.profile.settings();
+        self.keeper.update(settings.keep_awake, &downloads, now);
+        let finished = self.finished_watch.newly_finished(&downloads);
+        if finished > 0 && settings.finished_alert && !ctx.input(|input| input.raw.focused) {
+            // Windows flashes the button a few times and leaves it colored until the window is
+            // looked at.
+            ctx.send_viewport_cmd(egui::ViewportCommand::RequestUserAttention(
+                egui::UserAttentionType::Informational,
+            ));
+        }
+    }
+}
+
 impl eframe::App for BitDinghyApp {
+    /// What has to go on while the window is minimized too, when `ui` below isn't called.
+    fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        ctx.request_repaint_after(LOOK_EVERY);
+        let now = Instant::now();
+        // It is also called for every picture drawn, which is far more often than needed.
+        if now.duration_since(self.last_look) < LOOK_EVERY / 2 {
+            return;
+        }
+        self.last_look = now;
+        if let Some(engine) = self.engine.as_ref().ok().cloned() {
+            self.take_offers(ctx, &engine);
+            self.watch_downloads(ctx, &engine, now);
+        }
+        if now.duration_since(self.settings_read) >= READ_SETTINGS_EVERY {
+            self.settings_read = now;
+            self.profile.refresh();
+        }
+    }
+
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         dinghy_core::crash::crash_if_testing();
         // Redraw a couple of times a second so progress keeps moving.
@@ -1681,14 +1993,9 @@ impl eframe::App for BitDinghyApp {
             self.page = Page::Downloads;
         }
         let mut count = 0;
+        self.follow_settings(ui.ctx());
+        self.collect_update();
         if let Some(engine) = &engine {
-            // Links from other programs (a browser, Explorer): ask first. A new one brings the
-            // window to the front.
-            let arrived = engine.take_offers();
-            if !arrived.is_empty() {
-                ui.ctx().send_viewport_cmd(egui::ViewportCommand::Focus);
-                self.offers.extend(arrived);
-            }
             if !dropped.is_empty() {
                 self.page = Page::Downloads;
                 self.add_files(engine, &dropped);
@@ -1698,7 +2005,7 @@ impl eframe::App for BitDinghyApp {
             count = engine.snapshot().len();
         }
 
-        let palette = brand::palette(ui.ctx().theme());
+        let palette = brand::palette(ui.ctx());
         egui::Panel::left("pages")
             .exact_size(196.0)
             .resizable(false)
@@ -1812,6 +2119,8 @@ enum Control {
     UseExistingFiles(DownloadId),
     /// "Files" was pressed: show or hide its file list.
     ToggleFiles(DownloadId),
+    /// "Open folder" on one download: the folder its files are in.
+    OpenFolder(std::path::PathBuf),
     /// A tick box was changed: download only these files (their numbers).
     ChooseFiles {
         id: DownloadId,
@@ -1892,84 +2201,6 @@ fn files_button_text(download: &DownloadSnapshot, showing: bool) -> String {
     }
 }
 
-/// The files the person has ticked after clicking the tick box of file `clicked`.
-fn chosen_after_click(files: &[FileChoice], clicked: usize) -> BTreeSet<usize> {
-    files
-        .iter()
-        .filter(|file| file.chosen != (file.number == clicked))
-        .map(|file| file.number)
-        .collect()
-}
-
-/// A download's files with tick boxes. Changing a tick applies at once. The last ticked file
-/// can't be unticked: to stop the whole download, pause or remove it.
-fn draw_files(ui: &mut egui::Ui, id: DownloadId, files: &[FileChoice]) -> Option<Control> {
-    let mut clicked = None;
-    banner(ui, Tone::Busy, |ui| {
-        let chosen_count = files.iter().filter(|file| file.chosen).count();
-        ui.horizontal(|ui| {
-            ui.label(format!(
-                "{} of {} files chosen. Unticked files are not downloaded.",
-                chosen_count,
-                files.len()
-            ));
-            if chosen_count < files.len() && ui.button("Choose all").clicked() {
-                clicked = Some(Control::ChooseFiles {
-                    id,
-                    chosen: files.iter().map(|file| file.number).collect(),
-                });
-            }
-        });
-        ui.small(
-            "What is left of unticked files in the folder is hidden (the engine needs it to \
-             check the files next to them).",
-        );
-        let row_height = ui.spacing().interact_size.y;
-        // Only the rows on screen are drawn, so a torrent with thousands of files stays quick.
-        egui::ScrollArea::vertical()
-            .id_salt(("files", id.0))
-            .max_height(row_height * 10.0)
-            .auto_shrink([false, true])
-            .show_rows(ui, row_height, files.len(), |ui, rows| {
-                for file in &files[rows] {
-                    ui.horizontal(|ui| {
-                        let mut ticked = file.chosen;
-                        let only_one_left = file.chosen && chosen_count == 1;
-                        let tick = ui
-                            .add_enabled(
-                                !only_one_left,
-                                egui::Checkbox::new(&mut ticked, file.path.display().to_string()),
-                            )
-                            .on_disabled_hover_text(
-                                "At least one file stays chosen. To stop the whole download, \
-                                 pause or remove it.",
-                            );
-                        if tick.changed() {
-                            clicked = Some(Control::ChooseFiles {
-                                id,
-                                chosen: chosen_after_click(files, file.number),
-                            });
-                        }
-                        ui.weak(file_details(file));
-                    });
-                }
-            });
-    });
-    clicked
-}
-
-/// A file's size, and how far it got when known: "1.5 GiB, 42%".
-fn file_details(file: &FileChoice) -> String {
-    match file.done_bytes {
-        Some(done) => format!(
-            "{}, {:.0}%",
-            format_bytes(file.size),
-            fraction(done, file.size) * 100.0
-        ),
-        None => format_bytes(file.size),
-    }
-}
-
 /// The line under a finished download: what was saved, and where.
 fn finished_text(download: &DownloadSnapshot, folder: &str) -> String {
     let size = format_bytes(download.total_bytes);
@@ -1996,21 +2227,40 @@ fn progress_details(download: &DownloadSnapshot) -> String {
     )
 }
 
+/// What a download's card needs to know beside the download itself.
+struct CardView<'a> {
+    /// Show the "Remove?" question under it.
+    confirming: bool,
+    /// Its file list, when that is open, and the text in the list's filter box.
+    files: Option<Result<Vec<FileChoice>, String>>,
+    filter: &'a mut String,
+    /// Show the buttons that move it in the list.
+    movable: bool,
+    /// Its main button was pressed a moment ago (see [`watch::Presses`]).
+    resting: bool,
+}
+
 /// Draws one download's card: its name and status badge, a progress bar (or what is happening
-/// instead), then the details on the left and its buttons on the right. `confirming` shows the
-/// "Remove?" question under it; `files` is its file list when that is open. Returns the button
-/// press, if any.
+/// instead), then the details on the left and its buttons on the right. Returns the button press,
+/// if any.
 fn draw_download(
     ui: &mut egui::Ui,
     download: &DownloadSnapshot,
-    confirming: bool,
-    files: Option<Result<Vec<FileChoice>, String>>,
-    movable: bool,
+    view: CardView<'_>,
 ) -> Option<Control> {
+    let CardView {
+        confirming,
+        files,
+        filter,
+        movable,
+        resting,
+    } = view;
     let mut clicked = None;
-    let palette = brand::palette(ui.ctx().theme());
+    let palette = brand::palette(ui.ctx());
 
-    // The name, with the "move in the list" buttons before it and the status badge after it.
+    // The name, with the "move in the list" buttons before it, and the status badge and
+    // "Open folder" after it.
+    let mut open = None;
     egui::Sides::new().shrink_left().truncate().show(
         ui,
         |ui| {
@@ -2049,8 +2299,16 @@ fn draw_download(
         |ui| {
             let (word, tone) = status_badge(download);
             widgets::badge(ui, word, tone);
+            if let Some(folder) = &download.save_folder
+                && quiet_button(ui, "Open folder")
+                    .on_hover_text(folder.display().to_string())
+                    .clicked()
+            {
+                open = Some(Control::OpenFolder(folder.clone()));
+            }
         },
     );
+    clicked = open.or(clicked);
 
     // The progress bar, or what is happening instead.
     match download.status {
@@ -2140,7 +2398,11 @@ fn draw_download(
                     clicked = Some(Control::AskRemove(download.id));
                 }
                 let (label, control) = control_for(download);
-                if button(ui, label).clicked() {
+                if ui
+                    .add_enabled_ui(!resting, |ui| button(ui, label))
+                    .inner
+                    .clicked()
+                {
                     clicked = Some(control);
                 }
                 if can_check(download)
@@ -2207,7 +2469,7 @@ fn draw_download(
     }
 
     match &files {
-        Some(Ok(files)) => clicked = draw_files(ui, download.id, files).or(clicked),
+        Some(Ok(files)) => clicked = file_list::draw(ui, download.id, files, filter).or(clicked),
         Some(Err(problem)) => {
             ui.colored_label(error_color(ui), problem);
         }
@@ -2295,7 +2557,8 @@ fn main() -> eframe::Result {
 mod tests {
     use super::*;
 
-    fn snapshot(status: DownloadStatus, progress: u64, total: u64) -> DownloadSnapshot {
+    /// A made-up download, for the tests here and in `watch.rs`.
+    pub fn snapshot(status: DownloadStatus, progress: u64, total: u64) -> DownloadSnapshot {
         DownloadSnapshot {
             id: DownloadId(7),
             info_hash: "c9e15763f722f23e98a29decdfae341b98d53056".to_string(),
@@ -2476,7 +2739,7 @@ mod tests {
     #[test]
     fn every_symbol_the_window_uses_can_be_drawn() {
         let ctx = egui::Context::default();
-        brand::apply(&ctx, Look::Dark);
+        brand::apply(&ctx, Look::Dark, ThemeColor::Green);
         let mut first = ctx.run_ui(Default::default(), |_| {});
         first.textures_delta.clear();
         let symbols = [
@@ -2631,23 +2894,6 @@ mod tests {
         );
     }
 
-    fn file(number: usize, chosen: bool) -> FileChoice {
-        FileChoice {
-            number,
-            path: format!("file{number}.bin").into(),
-            size: 1000,
-            done_bytes: None,
-            chosen,
-        }
-    }
-
-    #[test]
-    fn clicking_a_tick_box_flips_only_that_file() {
-        let files = [file(1, true), file(2, false), file(3, true)];
-        assert_eq!(chosen_after_click(&files, 2), BTreeSet::from([1, 2, 3]));
-        assert_eq!(chosen_after_click(&files, 1), BTreeSet::from([3]));
-    }
-
     #[test]
     fn the_files_button_says_when_only_some_are_chosen() {
         let mut download = snapshot(DownloadStatus::Downloading, 0, 0);
@@ -2674,6 +2920,37 @@ mod tests {
             "{}",
             finished_text(&download, r"C:\D")
         );
+    }
+
+    #[test]
+    fn a_box_follows_its_setting_unless_the_person_is_changing_it() {
+        let mut shown = 0;
+        follow(&mut shown, 0, 500);
+        assert_eq!(shown, 500, "changed with `dinghy settings set`");
+        shown = 700; // being typed
+        follow(&mut shown, 500, 600);
+        assert_eq!(shown, 700);
+        follow(&mut shown, 600, 700); // and saved
+        assert_eq!(shown, 700);
+    }
+
+    #[test]
+    fn the_answer_about_updates_says_what_to_do() {
+        let text = update_text(update::Answer::Newest);
+        assert!(text.contains(dinghy_core::VERSION), "{text}");
+        let newer = update::Version::parse("v9.8.7").unwrap();
+        let text = update_text(update::Answer::Newer(newer));
+        assert!(text.contains("9.8.7 is out"), "{text}");
+        assert!(text.contains(dinghy_core::VERSION), "{text}");
+    }
+
+    #[test]
+    fn only_folders_are_ever_opened() {
+        let work = tempfile::tempdir().unwrap();
+        let program = work.path().join("not-a-folder.exe");
+        std::fs::write(&program, b"MZ").unwrap();
+        assert!(!open_folder(&program));
+        assert!(!open_folder(&work.path().join("missing")));
     }
 
     #[test]
