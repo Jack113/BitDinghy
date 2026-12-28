@@ -9,7 +9,7 @@ format is called out here.
 
 ## [Unreleased]
 
-This will be version 0.2.0.
+## [0.2.0] - 2026-12-28
 
 ### Security
 - **A stranger could crash BitDinghy** by sending it one specially made message: the engine
