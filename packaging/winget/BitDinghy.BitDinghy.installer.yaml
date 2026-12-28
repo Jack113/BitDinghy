@@ -1,16 +1,16 @@
 # yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.9.0.schema.json
 PackageIdentifier: BitDinghy.BitDinghy
-PackageVersion: 0.1.0
+PackageVersion: 0.2.0
 InstallerType: zip
 NestedInstallerType: portable
 NestedInstallerFiles:
-- RelativeFilePath: BitDinghy-0.1.0-windows-x64\BitDinghy.exe
+- RelativeFilePath: BitDinghy-0.2.0-windows-x64\BitDinghy.exe
   PortableCommandAlias: bitdinghy
-- RelativeFilePath: BitDinghy-0.1.0-windows-x64\dinghy.exe
+- RelativeFilePath: BitDinghy-0.2.0-windows-x64\dinghy.exe
   PortableCommandAlias: dinghy
 Installers:
 - Architecture: x64
-  InstallerUrl: https://github.com/Jack113/BitDinghy/releases/download/v0.1.0/BitDinghy-0.1.0-windows-x64.zip
-  InstallerSha256: FILL-IN-WITH-fill-hashes.ps1
+  InstallerUrl: https://github.com/Jack113/BitDinghy/releases/download/v0.2.0/BitDinghy-0.2.0-windows-x64.zip
+  InstallerSha256: B91A0B7FFE72A0293D0CCADFF526C87A967137FC5E06F165F697E9B4BF0B7B46
 ManifestType: installer
 ManifestVersion: 1.9.0

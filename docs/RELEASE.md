@@ -28,7 +28,8 @@ makes something public (marked **owner's decision**) is done by hand, after a ye
    decision.**
 2. The **Release** workflow (`.github/workflows/release.yml`) builds on Windows, checks that both
    programs carry their icon and Details information, and makes a **draft** release with:
-   - `BitDinghy-0.1.0-windows-x64.zip` (both programs, README, CHANGELOG, licences, notices),
+   - `BitDinghy-0.1.0-windows-x64.zip` (both programs, README, CHANGELOG, licences, notices; no
+     folder inside, so it can be unzipped over an older version),
    - `SHA256SUMS.txt` (the zip's checksum),
    - `BitDinghy-0.1.0-windows-x64-debug-symbols.zip` (the `.pdb` files: keep them, they turn
      crash-report backtraces into function names; there's no need to publish them).
@@ -51,7 +52,9 @@ release. Until then the release is unsigned, and the website says how to check t
 
 1. Make the repository public, if not yet. **Owner's decision.**
 2. Publish the draft release. **Owner's decision.**
-3. Put the download link, the checksum and the numbers on the website.
+3. The website prepares its own update the next morning (a pull request in its repository). Check
+   its hand-written pages too.
+4. **Scoop and winget**: follow `packaging/README.md`.
 
 ## Never
 

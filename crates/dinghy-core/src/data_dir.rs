@@ -3,7 +3,8 @@
 //! BitDinghy is portable: its files live in a `data` folder right next to the program, so you can
 //! copy the whole folder to a USB stick and carry your settings with it. If that folder can't be
 //! written to (for example the program sits in a read-only place), we fall back to the normal
-//! per-user settings folder instead.
+//! per-user settings folder instead. The same goes for a BitDinghy that winget installed: winget
+//! throws the program's folder away at every update (see [`crate::program`]).
 //!
 //! `dinghy.exe` and `BitDinghy.exe` sit in the same folder, so they share one data folder.
 
@@ -25,6 +26,8 @@ pub enum DataKind {
     Portable,
     /// The normal per-user settings folder (used only when the portable folder isn't writable).
     UserProfile,
+    /// The normal per-user settings folder, because winget installed BitDinghy.
+    Winget,
     /// Chosen explicitly through the environment variable.
     Custom,
 }
@@ -36,6 +39,9 @@ impl DataKind {
             DataKind::Portable => "next to the program, so it travels with it",
             DataKind::UserProfile => {
                 "in your user profile, because the folder next to the program can't be written to"
+            }
+            DataKind::Winget => {
+                "in your user profile, because winget replaces the program's folder at every update"
             }
             DataKind::Custom => "chosen with the BITDINGHY_DATA_DIR setting",
         }
@@ -51,17 +57,29 @@ pub struct DataDir {
 
 impl DataDir {
     /// Finds (and creates, if needed) the data folder: the override if set, otherwise the folder
-    /// next to the program, otherwise the user's settings folder.
+    /// next to the program (not when winget installed it), otherwise the user's settings folder.
     pub fn locate() -> Result<DataDir> {
         if let Some(custom) = std::env::var_os(OVERRIDE_ENV_VAR).filter(|v| !v.is_empty()) {
             return Self::custom(PathBuf::from(custom));
         }
-        let portable = std::env::current_exe()
-            .ok()
+        let portable = crate::program::file()
             .and_then(|exe| exe.parent().map(|dir| dir.join(PORTABLE_FOLDER_NAME)));
         let user_profile = directories::ProjectDirs::from("", "", crate::APP_NAME)
             .map(|dirs| dirs.data_dir().to_path_buf());
+        if crate::program::installed_by_winget() {
+            return Self::choose_for_winget(user_profile);
+        }
         Self::choose(portable, user_profile)
+    }
+
+    /// Installed by winget: only the user's settings folder will do. (Better a clear message than a
+    /// download list that is gone after the next update.)
+    fn choose_for_winget(user_profile: Option<PathBuf>) -> Result<DataDir> {
+        let chosen = Self::choose(None, user_profile)?;
+        Ok(DataDir {
+            kind: DataKind::Winget,
+            ..chosen
+        })
     }
 
     /// Uses exactly this folder (created if needed).
@@ -177,6 +195,17 @@ mod tests {
             chosen.file("settings.toml"),
             chosen.path().join("settings.toml")
         );
+    }
+
+    #[test]
+    fn a_winget_install_uses_the_user_profile() {
+        let work = tempfile::tempdir().unwrap();
+        let profile = work.path().join("profile");
+        let chosen = DataDir::choose_for_winget(Some(profile.clone())).unwrap();
+        assert_eq!(chosen.kind(), DataKind::Winget);
+        assert_eq!(chosen.path(), profile);
+        assert!(chosen.kind().describe().contains("winget"));
+        assert!(DataDir::choose_for_winget(None).is_err());
     }
 
     #[test]

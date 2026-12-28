@@ -1139,9 +1139,8 @@ async fn move_download(args: MoveArgs) -> ExitCode {
 fn default_app(args: DefaultAppArgs) -> ExitCode {
     use dinghy_core::default_app::{self, Place, Status};
     let place = Place::real();
-    let window = std::env::current_exe()
-        .ok()
-        .and_then(|me| Some(me.parent()?.join("BitDinghy.exe")));
+    let window =
+        dinghy_core::program::file().and_then(|me| Some(me.parent()?.join("BitDinghy.exe")));
     match args.action {
         DefaultAppAction::Status => {
             match default_app::status(&place) {

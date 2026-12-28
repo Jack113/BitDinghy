@@ -99,7 +99,11 @@ speed, time left, people connected) that the window and the command line both dr
 
 - **`data_dir.rs`** decides the folder: the `data` folder next to the programs if it can be
   written to (proved by creating and deleting a small file), otherwise the user's own settings
-  folder. `BITDINGHY_DATA_DIR` overrides both.
+  folder. `BITDINGHY_DATA_DIR` overrides both. A BitDinghy that winget installed always uses the
+  user's settings folder, because winget deletes the program's folder at every update.
+- **`program.rs`** finds the program's real file (winget starts programs through links) and tells
+  whether winget installed it, by the name of the folder winget puts it in. Checked on Windows by
+  `.github/workflows/packages.yml`.
 - **`settings.rs`** reads and writes `settings.toml` and carries the "never lose your data" rules:
   - the file records the settings-format **version**, and old versions are upgraded step by step;
   - a file that can't be understood is **kept aside** (`settings.toml.broken-<time>`), never deleted;

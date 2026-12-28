@@ -234,8 +234,12 @@ fn offer_text(link: &str) -> String {
 
 /// Registers this BitDinghy and opens Windows' Default apps, where the person chooses it.
 fn make_default() -> dinghy_core::Result<&'static str> {
-    std::env::current_exe()
-        .map_err(|e| dinghy_core::Error::Settings(e.to_string()))
+    dinghy_core::program::file()
+        .ok_or_else(|| {
+            dinghy_core::Error::Settings(
+                "Windows couldn't say where this BitDinghy is.".to_string(),
+            )
+        })
         .and_then(|exe| default_app::register(&default_app::Place::real(), &exe))
         .map(|()| {
             default_app::open_default_apps();
@@ -403,15 +407,20 @@ const WHEN_FINISHED_CHOICES: [(WhenFinished, &str); 3] = [
     ),
 ];
 
-/// The answer to "Check for updates".
-fn update_text(answer: update::Answer) -> String {
+/// The answer to "Check for updates". Somebody who installed BitDinghy with winget updates it there.
+fn update_text(answer: update::Answer, by_winget: bool) -> String {
     match answer {
         update::Answer::Newest => {
             format!("You have the newest version ({}).", dinghy_core::VERSION)
         }
+        update::Answer::Newer(version) if by_winget => format!(
+            "BitDinghy {version} is out (this is {}). To update: close BitDinghy, then run \"winget \
+             upgrade BitDinghy.BitDinghy\" in a terminal. Your settings and downloads stay.",
+            dinghy_core::VERSION
+        ),
         update::Answer::Newer(version) => format!(
             "BitDinghy {version} is out (this is {}). To update: close BitDinghy, then unzip the \
-             new one over it. Your settings and downloads stay.",
+             new one into the same folder. Your settings and downloads stay.",
             dinghy_core::VERSION
         ),
     }
@@ -761,7 +770,7 @@ impl BitDinghyApp {
                 profile.settings().asked_about_default_app,
                 &default_app::opener(&place, Kind::MagnetLinks),
                 &default_app::opener(&place, Kind::TorrentFiles),
-                std::env::current_exe().ok().as_deref(),
+                dinghy_core::program::file().as_deref(),
             )
         };
         // When the engine couldn't start, the fix is probably in the settings.
@@ -1096,7 +1105,10 @@ impl BitDinghyApp {
         });
         match &self.update_answer {
             Some(Ok(answer)) => {
-                ui.label(update_text(*answer));
+                ui.label(update_text(
+                    *answer,
+                    dinghy_core::program::installed_by_winget(),
+                ));
             }
             Some(Err(problem)) => {
                 ui.colored_label(error_color(ui), problem);
@@ -1548,7 +1560,7 @@ impl BitDinghyApp {
 
                 card(ui, |ui| {
                     card_title(ui, "Magnet links and .torrent files");
-                    let this_exe = std::env::current_exe().ok();
+                    let this_exe = dinghy_core::program::file();
                     let place = default_app::Place::real();
                     for kind in [Kind::MagnetLinks, Kind::TorrentFiles] {
                         let (text, tone) = opener_text(
@@ -3184,12 +3196,18 @@ mod tests {
 
     #[test]
     fn the_answer_about_updates_says_what_to_do() {
-        let text = update_text(update::Answer::Newest);
+        let text = update_text(update::Answer::Newest, false);
         assert!(text.contains(dinghy_core::VERSION), "{text}");
         let newer = update::Version::parse("v9.8.7").unwrap();
-        let text = update_text(update::Answer::Newer(newer));
+        let text = update_text(update::Answer::Newer(newer), false);
         assert!(text.contains("9.8.7 is out"), "{text}");
         assert!(text.contains(dinghy_core::VERSION), "{text}");
+        assert!(text.contains("unzip") && !text.contains("winget"), "{text}");
+        let text = update_text(update::Answer::Newer(newer), true);
+        assert!(
+            text.contains("winget upgrade BitDinghy.BitDinghy"),
+            "{text}"
+        );
     }
 
     #[test]

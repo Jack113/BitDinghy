@@ -1,0 +1,144 @@
+# Tries BitDinghy's Scoop and winget packages on a real Windows computer: install, change a setting,
+# update, and check that the setting is still there. It uses programs built from this commit, so a
+# change that would lose somebody's download list at an update is seen before it is released.
+name: Packages
+
+on:
+  push:
+    paths:
+      - bucket/**
+      - packaging/**
+      - crates/dinghy-core/src/data_dir.rs
+      - crates/dinghy-core/src/program.rs
+      - .github/workflows/packages.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: packages-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  try:
+    name: Install and update with winget and Scoop
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false # nothing here pushes, so don't leave the token on disk
+
+      - name: The files match the published release
+        run: |
+          $version = (Get-Content -Raw bucket/bitdinghy.json | ConvertFrom-Json).version
+          ./packaging/update.ps1 $version
+          git diff --exit-code -- bucket packaging
+          if ($LASTEXITCODE) { throw "Run packaging/update.ps1 $version and commit the result." }
+          winget validate packaging/winget
+          if ($LASTEXITCODE) { throw "winget doesn't accept the files in packaging/winget." }
+
+      - name: Install Rust (stable)
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          cache-on-failure: true # the build is the slow part, and it's fine when a later step fails
+
+      - name: Build and pack like a release
+        id: pack
+        run: |
+          cargo build --bins --locked
+          if ($LASTEXITCODE) { throw "The build failed." }
+          New-Item -ItemType Directory -Force pack | Out-Null
+          Copy-Item target/debug/BitDinghy.exe, target/debug/dinghy.exe, README.md pack/
+          Compress-Archive -Path pack/* -DestinationPath "$env:RUNNER_TEMP/BitDinghy.zip" -CompressionLevel Fastest
+          $hash = (Get-FileHash "$env:RUNNER_TEMP/BitDinghy.zip").Hash
+          # Two pretend versions with the same programs, downloaded from this computer.
+          foreach ($version in '9.9.1', '9.9.2') {
+            $to = "$env:RUNNER_TEMP/$version"
+            New-Item -ItemType Directory -Force "$to/winget" | Out-Null
+            foreach ($file in Get-ChildItem packaging/winget/*.yaml) {
+              $text = Get-Content -Raw $file
+              $text = $text -replace '(?m)^PackageVersion: .*$', "PackageVersion: $version"
+              $text = $text -replace 'InstallerUrl: .*', 'InstallerUrl: http://127.0.0.1:8765/BitDinghy.zip'
+              $text = $text -replace 'InstallerSha256: .*', "InstallerSha256: $hash"
+              $text = $text -replace '(RelativeFilePath: )(?:.*\\)?(\w+\.exe)', '$1$2'
+              [IO.File]::WriteAllText("$to/winget/$($file.Name)", $text)
+            }
+            $json = Get-Content -Raw bucket/bitdinghy.json | ConvertFrom-Json
+            $json.version = $version
+            $json.architecture.'64bit'.url = 'http://127.0.0.1:8765/BitDinghy.zip'
+            $json.architecture.'64bit'.hash = $hash.ToLower()
+            $json.PSObject.Properties.Remove('extract_dir')
+            [IO.File]::WriteAllText("$to/bitdinghy.json", ($json | ConvertTo-Json -Depth 9))
+          }
+
+      - name: winget
+        run: |
+          function Check($ok, $what) { if (-not $ok) { throw "NOT OK: $what" }; Write-Host "ok: $what" }
+          $server = Start-Process python -ArgumentList '-m', 'http.server', '8765', '--bind', '127.0.0.1', '--directory', $env:RUNNER_TEMP -PassThru
+          Start-Sleep 3
+          $yes = '--accept-package-agreements', '--accept-source-agreements', '--disable-interactivity'
+          winget settings --enable LocalManifestFiles
+          winget install --manifest "$env:RUNNER_TEMP/9.9.1/winget" @yes
+          Check ($LASTEXITCODE -eq 0) 'winget installs it'
+          $link = "$env:LOCALAPPDATA\Microsoft\WinGet\Links\dinghy.exe"
+          $folder = (Get-ChildItem "$env:LOCALAPPDATA\Microsoft\WinGet\Packages" -Filter 'BitDinghy.BitDinghy_*').FullName
+          $direct = "$folder\dinghy.exe"
+          & $link settings set download-limit 1234
+          & $direct settings set upload-limit 777
+          $shown = & $link settings; $shown | Select-Object -First 3
+          Check ("$shown" -match 'winget replaces') 'it knows that winget installed it'
+          Check ("$shown" -match 'download-limit:\s+1234' -and "$shown" -match 'upload-limit:\s+777') 'both ways of starting it share one data folder'
+          Check (-not (Test-Path "$folder\data") -and -not (Test-Path "$env:LOCALAPPDATA\Microsoft\WinGet\Links\data")) "nothing is kept in winget's folders"
+          winget install --manifest "$env:RUNNER_TEMP/9.9.2/winget" @yes
+          Check ($LASTEXITCODE -eq 0) 'winget updates it'
+          $shown = & $link settings
+          Check ("$shown" -match 'download-limit:\s+1234' -and "$shown" -match 'upload-limit:\s+777') 'the settings survive the update'
+          winget uninstall --manifest "$env:RUNNER_TEMP/9.9.2/winget" --accept-source-agreements --disable-interactivity
+          Check ($LASTEXITCODE -eq 0 -and -not (Test-Path $link)) 'winget removes it'
+          Stop-Process $server
+
+      - name: Scoop
+        if: ${{ !cancelled() && steps.pack.outcome == 'success' }} # also when the winget step failed
+        run: |
+          function Check($ok, $what) { if (-not $ok) { throw "NOT OK: $what" }; Write-Host "ok: $what" }
+          $server = Start-Process python -ArgumentList '-m', 'http.server', '8765', '--bind', '127.0.0.1', '--directory', $env:RUNNER_TEMP -PassThru
+          # Scoop's own installer. (This computer is thrown away afterwards and holds no secrets.)
+          Invoke-WebRequest -UseBasicParsing https://get.scoop.sh -OutFile "$env:RUNNER_TEMP/scoop.ps1"
+          & "$env:RUNNER_TEMP/scoop.ps1" -RunAsAdmin
+          $env:PATH = "$HOME\scoop\shims;$env:PATH"
+          # A pretend copy of this repository, with the package in its "bucket" folder.
+          $repo = "$env:RUNNER_TEMP/repo"
+          New-Item -ItemType Directory "$repo/bucket" | Out-Null
+          function Publish($version) {
+            # Written, not copied: a copy keeps its old time, and git then sees no change.
+            [IO.File]::WriteAllText("$repo/bucket/bitdinghy.json", [IO.File]::ReadAllText("$env:RUNNER_TEMP/$version/bitdinghy.json"))
+            git -C $repo add -A
+            git -C $repo -c user.name=check -c user.email=check@example.com commit -qm $version
+            if ($LASTEXITCODE) { throw "Couldn't make the pretend version $version." }
+          }
+          git -C $repo init -q -b main
+          Publish '9.9.1'
+          scoop bucket add bitdinghy "file:///$($repo -replace '\\', '/')"
+          scoop install bitdinghy
+          $dinghy = "$HOME\scoop\shims\dinghy.exe"
+          Check (Test-Path $dinghy) 'Scoop installs it'
+          & $dinghy settings set download-limit 1234
+          Publish '9.9.2'
+          scoop update
+          scoop update bitdinghy
+          Check ((Get-Item "$HOME\scoop\apps\bitdinghy\current").Target -match '9\.9\.2') 'Scoop updates it'
+          $shown = & $dinghy settings; $shown | Select-Object -First 3
+          Check ("$shown" -match 'download-limit:\s+1234') 'the settings survive the update'
+          Check (Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Scoop Apps\BitDinghy.lnk") 'it is in the Start menu'
+          scoop uninstall bitdinghy
+          Check (-not (Test-Path $dinghy)) 'Scoop removes it'
+          Stop-Process $server

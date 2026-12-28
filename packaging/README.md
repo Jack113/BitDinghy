@@ -1,27 +1,41 @@
-# Packages for winget and Scoop
+# Packages for Scoop and winget
 
-Ready to submit once a release is **published** on GitHub (they point at its zip). Nothing here
-is used by the build.
+With these, people install and update BitDinghy with one command. Nothing here is used by the build.
 
 ## After publishing a release
 
-1. Fill in the zip's checksum (read from the release's `SHA256SUMS.txt`):
-   `.\packaging\fill-hashes.ps1 0.1.0`
-2. winget: check, then try it locally.
-   `winget validate .\packaging\winget` and `winget install --manifest .\packaging\winget`
-   Then submit: a pull request to `microsoft/winget-pkgs` with the three files in
-   `manifests/b/BitDinghy/BitDinghy/0.1.0/` (or `wingetcreate submit .\packaging\winget`).
-3. Scoop: `scoop install .\packaging\scoop\bitdinghy.json` to try it. Submit it to the
-   `ScoopInstaller/Extras` bucket (a pull request adding `bucket/bitdinghy.json`), or keep our own
-   bucket repo.
+1. `.\packaging\update.ps1 <version>` (for example `0.2.1`). It downloads the published zip, checks
+   it, and updates `bucket\bitdinghy.json` and the files in `packaging\winget`.
+2. Commit to a branch. The **Packages** check (`.github/workflows/packages.yml`) installs, updates
+   and removes BitDinghy with both on a real Windows computer. Then merge.
 
-For a new version: change the version number and the `0.1.0` in the paths and addresses, then
-run the script again. (Scoop's `autoupdate` section lets the Extras bucket do this by itself.)
+**Scoop** users have the new version as soon as it is on `main`. **winget** also needs step 3.
 
-## How BitDinghy's data folder survives updates
+3. winget: **owner's step**, because it is a pull request to Microsoft's `microsoft/winget-pkgs`
+   from the owner's GitHub account, with the three files of `packaging\winget` in
+   `manifests/b/BitDinghy/BitDinghy/<version>/`. The first time, Microsoft asks for an agreement
+   (CLA) to be accepted, and a person there looks at it.
 
-- **Scoop** keeps the `data` folder between versions (`"persist": "data"`), so the saved list and
-  settings stay.
-- **winget** puts portable programs in its own folder. **Check before submitting** whether
-  `winget upgrade` keeps the `data` folder next to the exe; if not, the README must tell winget
-  users, or BitDinghy should use the user's settings folder when it runs from winget's folder.
+**Never submit 0.1.0 or 0.2.0 to winget**: with those, an update throws the download list away (see
+below). 0.2.1 is the first version made for it.
+
+## Scoop
+
+This repository is its own Scoop "bucket" (Scoop looks in the `bucket` folder):
+
+```powershell
+scoop bucket add bitdinghy https://github.com/Jack113/BitDinghy
+scoop install bitdinghy
+```
+
+Scoop's own big list, **Extras**, wants a project to have at least 100 stars or 50 forks (looked up
+2026-12-28), so that is for later.
+
+## How the download list and settings survive updates
+
+Tried on Windows on 2026-12-28, and by the Packages check since then:
+
+- **Scoop** keeps the `data` folder outside the version's folder (`"persist": "data"`).
+- **winget** deletes the program's folder at every update, `data` folder included. It also starts
+  programs through links in a folder that all its programs share. So a BitDinghy installed by winget
+  (`crates/dinghy-core/src/program.rs` tells) keeps its data in the user profile instead.

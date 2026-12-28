@@ -22,6 +22,16 @@ Windows 10 and 11, written in Rust. Free and open source. Website and guide:
 BitDinghy isn't code-signed yet, so the first time Windows may say "Windows protected your PC".
 After checking the checksum, click **More info**, then **Run anyway**.
 
+**Updating:** close BitDinghy and copy the programs from the new zip over the old ones. Keep the
+`data` folder: your settings and downloads are in it.
+
+**With [Scoop](https://scoop.sh)** instead (it updates BitDinghy with `scoop update bitdinghy`):
+
+```powershell
+scoop bucket add bitdinghy https://github.com/Jack113/BitDinghy
+scoop install bitdinghy
+```
+
 ## Quick start
 
 1. Run **`BitDinghy.exe`**.

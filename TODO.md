@@ -25,6 +25,12 @@ project is built **one feature at a time**.
   icon next to the clock, the finished alert, the file filter, Browse) and new screenshots.
 - Tell people on 0.1.0 to update: it has a crash that strangers can cause (see the changelog).
 
+## Next (v0.2.1): Scoop and winget
+- Release it, then `packaging/README.md`. winget needs 0.2.1 or newer (0.1.0 and 0.2.0 lose the
+  download list when winget updates them); the pull request to Microsoft is the owner's.
+- Somebody who installs with `winget install --location <folder>` and starts BitDinghy straight from
+  that folder isn't recognized as a winget user, so their `data` folder would go at an update.
+
 ## Next (v0.3.0)
 - eframe 0.36 to 0.38 together with egui_plot (0.38 is made for a newer egui, so Dependabot's pull
   request for egui_plot alone can't go in). That may also bring zbus 6, which ends four

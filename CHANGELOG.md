@@ -9,6 +9,18 @@ format is called out here.
 
 ## [Unreleased]
 
+### Added
+- **Install and update with Scoop**: `scoop bucket add bitdinghy https://github.com/Jack113/BitDinghy`,
+  then `scoop install bitdinghy`. Your settings and downloads stay when you update.
+
+### Changed
+- **The zip has no folder inside any more.** Choose the folder BitDinghy is in when you unzip a new
+  version, and it replaces the old programs and leaves the `data` folder alone. Until now the
+  programs came out in a new folder next to it, where the download list looked empty.
+- A BitDinghy installed with winget keeps its settings and download list in your user profile:
+  winget deletes a program's folder at every update. (BitDinghy isn't in winget yet; this is the
+  first version made for it.) "Check for updates" then says how to update with winget.
+
 ## [0.2.0] - 2026-12-28
 
 ### Security
