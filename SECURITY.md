@@ -33,8 +33,8 @@ These are design goals, carefully tested; BitDinghy is provided "as is", without
 the licences), and reports of any way around them are very welcome.
 
 - No tracking, no ads, no data collection: it's built to send only BitTorrent traffic (peers,
-  trackers, the DHT) and requests the user makes (for example, fetching a `.torrent` link they
-  pasted).
+  trackers, the DHT) and requests the user makes (fetching a `.torrent` link they pasted, or
+  pressing "Check for updates", which asks GitHub for the newest version).
 - Everything received from the network is treated as untrusted and checked before use.
 - It's designed to write only inside the download folder the user chose, whatever file names a
   torrent contains, and to refuse a download that would overwrite files it didn't download.

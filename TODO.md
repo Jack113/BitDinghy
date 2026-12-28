@@ -15,13 +15,35 @@ project is built **one feature at a time**.
   bringing them back means choosing: follow the system, a Settings choice, or stay dark.
   **Decided 2026-11-01: v0.1.0 ships dark only**; the light theme is for a later version (it's on
   the website's roadmap). Update `docs/BRAND.md`, `CLAUDE.md` and the website wording then.
-  **Done with the redesigned window (branch `ui-redesign`):** Settings > Look offers Dark (the
-  standard), Light and Like Windows. Still to do once it is released: the website's roadmap and
-  screenshots.
+  **Done in 0.2.0:** Settings > Look offers Dark (the standard), Light and Like Windows, and seven
+  color themes.
+
+## When 0.2.0 is released: the website
+- The privacy page: BitDinghy now has a **Check for updates** button that asks GitHub, only when
+  pressed (GitHub sees the internet address, as for any web page).
+- The roadmap (light theme and update button are done), the guide (themes, staying awake, the
+  finished alert, the file filter, Browse) and new screenshots.
+- Tell people on 0.1.0 to update: it has a crash that strangers can cause (see the changelog).
+
+## Next (v0.3.0)
+- **Run in the tray** (the owner's choice, 2026-12-28): closing the window keeps downloads going
+  from an icon next to the clock. Needs a new package and changes what the X button does.
+- eframe 0.36 to 0.38 together with egui_plot (0.38 is made for a newer egui, so Dependabot's pull
+  request for egui_plot alone can't go in). That may also bring zbus 6, which ends four
+  exceptions in `deny.toml`.
+
+## Noticed while building 0.2.0
+- **BitDinghy needs IPv6 to exist.** On a computer where IPv6 is switched off completely (seen on a
+  Linux machine started with `ipv6.disable=1`), the engine doesn't start: librqbit (9.0.1 and
+  9.1.0) always opens an IPv6 socket for UDP trackers. Not checked on Windows, where IPv6 sockets
+  normally still work when it is turned off for a network. Worth reporting upstream: it should
+  fall back to IPv4 (9.1.0 has an `ipv4_only` option, but not for this socket).
+- Staying awake and the hidden mark are Windows only; add both with the Linux port.
 
 ## Found in the big guided test (2026-10-11 to 2026-10-14)
 - librqbit can take many seconds to pause a busy download (26 s measured at 200 KiB/s; usually
-  instant). The window no longer waits for it, but `dinghy pause` still does. Find out why (a
+  instant). 9.1.0 fixes a deadlock between a leaving peer and the state lock, which may have been
+  this: measure again. The window no longer waits for it, but `dinghy pause` still does. Find out why (a
   lock held while waiting for the speed limiter?) and report it upstream if it is librqbit's.
 - After fast pause/resume clicking during that freeze (fixed), Arch found nobody for the rest of
   that window session, even after remove and re-add (other torrents were fine; a fresh session
@@ -52,7 +74,8 @@ project is built **one feature at a time**.
 - The drive checks (`drive.rs`) only work on Windows; add Linux (`statvfs`) with the port.
 - The Files list adds up file sizes (4.3 MiB) while the progress total counts whole pieces
   (4.4 MiB), because a piece can spill into an unticked neighbour. Explain it if people ask.
-- A big torrent's file list could use a folder tree, a filter box, and "tick this folder".
+- A big torrent's file list could use a folder tree. (Done in 0.2.0: a filter box, which also
+  finds folders, with "Tick these" and "Untick these".)
 
 ## Noticed while building M5
 - Web links to `.torrent` files check addresses as WRITTEN (like trackers): a public-looking name
@@ -62,8 +85,6 @@ project is built **one feature at a time**.
   tracker gap.
 - Done in M8: `dinghy settings set` reaches an open window straight away (allow-http-links and
   max-active-downloads; the download folder still applies at the next start).
-- The window's Settings section shows its own copy of the settings: a change made with `dinghy`
-  while the window is open applies, but the window's boxes show the old value until it restarts.
 - Done in M16: opening `.torrent` files and magnet links from Explorer or a browser.
 - Done in M12: `dinghy get` following a paused download says "paused at N%".
 
@@ -93,19 +114,15 @@ project is built **one feature at a time**.
 ## Noticed while building M2
 - Changing the download folder only applies on the next start. Applying it live fits M3, when the
   engine and the saved list get reworked.
-- No folder-picker button yet: the folder is typed. A native dialog (`rfd`) is the way, but its
-  Linux back end needs GTK or a portal, so decide with the Linux port.
+- Done in 0.2.0: a folder-picker button (Browse...).
 - Done (redesigned window): the Inter font from the brand sheet is used (Regular and SemiBold).
 - The moving logo's digits are tiny at sidebar size (as on the website's header). If people
   notice nothing moving, they could be drawn bigger than the website's.
-- A setting changed with `dinghy settings set` while the window is open reaches the engine at
-  once, but the window's Settings page keeps showing the old value until the next start (it
-  doesn't re-read `settings.toml`). Older than the redesign; found while writing its guided test.
-- **Resume** and **Share again** sit in the same spot on a card. With "stop right away" (or a
+- Done in 0.2.0: the Settings page follows a setting changed with `dinghy settings set`.
+- Done in 0.2.0 (the button rests a moment after a press): **Resume** and **Share again** sit in the same spot on a card. With "stop right away" (or a
   sharing limit already reached), a double-click on Resume resumes, the download is stopped
   within a second, and the second click lands on Share again, which exempts it from the limits
-  for good (seen in the redesign's guided test). Ideas: ignore a second click on the same card
-  for a moment, or show Share again elsewhere. Also: choosing "keep sharing" doesn't undo an
+  for good (seen in the redesign's guided test). Still open: choosing "keep sharing" doesn't undo an
   earlier Share again (it doesn't need to, but it can't be undone in the window either).
 - "Stop it right away" (when a download is finished) stops downloads that are already finished
   and sharing too, the moment it is chosen. If people find that surprising, it could apply only
@@ -115,29 +132,15 @@ project is built **one feature at a time**.
   the program inside it.
 - The icon and Details tab are added by `build.rs`; if the Windows resource compiler is missing it
   only warns. The release workflow should fail instead, and check the Details tab exists.
-- `toml_parser` 1.1.5 and `toml_datetime` 1.1.2 were published a day before they were added, and the
-  `toml` crate we chose requires them. Re-check them with `cargo deny` and a fresh look at the
-  advisories after a couple of weeks.
 - Brand pack extras not used yet: `web/` (favicons, OG image, manifest) and `themes/*.css` are for
   the website milestone.
 
 ## Planned later (from the original brief)
-- "Check for updates" button that looks at the website.
+- Done in 0.2.0: a "Check for updates" button (it asks GitHub, where the releases are).
 - "Only download while my VPN is connected".
 
-## Upgrade librqbit to 9.1.0 (released 2026-10-29; owner: later, not now)
-- Mostly crash and security fixes: a remote peer could crash librqbit with deeply nested
-  bencode, an out-of-range ut_metadata request, or a panic in the listener. Also BEP 52 hybrid
-  torrents, `socks5h://` proxies, and fixes near our own workarounds (the state lock in
-  `update_only_files`, sparse files on Windows, the piece queue).
-- Its one listed API change (`PeerConnectionOptions::max_request_window`) doesn't touch us: we
-  never build that struct. Expected: change the `=9.0.1` pin in `Cargo.toml`, run every test
-  (the engine tests several times in a row), `cargo deny`, CI, the security review, then a short
-  data-free guided test (add, pause/resume, choose files, check files, queue, restart). About
-  half a day, plus about 30 minutes for the owner. Could ship as v0.1.1.
-
 ## Encryption (M17, waiting for upstream)
-- librqbit 9.1.0 (the newest, checked 2026-11-01) still has no Message Stream Encryption; the pull
+- librqbit 9.1.0 (the newest, checked 2026-12-28) still has no Message Stream Encryption; the pull
   request ikatson/rqbit#633 is still open, now conflicts with upstream, and was last updated
   2026-09-18 (reviewed, changes made, not approved yet). Settings and `dinghy settings`
   say connections aren't encrypted. When it is merged and released: upgrade librqbit (a
@@ -185,7 +188,7 @@ project is built **one feature at a time**.
   (needed for resuming), a torrent that has a file with the same name as an earlier download in
   the same folder will replace it. Fix with M3: remember which files each torrent created, or give
   every torrent its own folder.
-- "Open folder" button on finished downloads.
+- Done in 0.2.0: "Open folder" button on each download.
 - Done in M11: Settings explain the Windows Firewall prompt.
 - Done in M12: a full disk and FAT32 give plain messages (and a warning before starting).
 

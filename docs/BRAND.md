@@ -27,6 +27,21 @@ only; the choice came with the redesigned window. The dark theme uses the bright
 `#57F000` green; the light theme uses the darker `#1F8F46`, because the bright green is hard to read
 on white (the pack's own README says the same).
 
+## Themes
+
+Settings > Look also has a **theme**: Green (BitDinghy's own, and the standard), Teal, Blue, Purple,
+Pink, Orange and Gold (since 0.2.0, the owner's wish). Each has a dark and a light version in
+`brand.rs`, made from the brand's own lightness steps with another hue. The rules:
+
+- **The logo stays green** in every theme, and so do the status colors below.
+- **Text must be readable:** a test asks for a contrast of at least 4.5 (WCAG AA) in every theme.
+  The brand's own green on white is the one exception (4.1, bold text only).
+- **Uploads have their own color per theme** (`upload`), because they share the speed chart with
+  downloads. The pairs were picked with a color-blindness checker, not by eye.
+- **The website and the screenshots use Green.**
+
+## Status colors
+
 Status colors follow the pack's tokens: **teal** for "in progress", **green** for "finished",
 **amber** for waiting and notices, **red** for errors, **gray** for paused.
 
@@ -39,8 +54,8 @@ Agreed with the owner from a mock-up (2026-11-04), after the brand pack's own pr
   one in green on a raised background), and at the bottom the total speeds, the speed limits and
   the version.
 - **Downloads:** the link box and the green **Download** button (the one main button on the page),
-  then **one card per download**: its name and a **status badge** (Downloading, Queued, Paused,
-  Finished, Problem ...), the progress bar, and the details on the left with the buttons grouped
+  then **one card per download**: its name, **Open folder** and a **status badge** (Downloading,
+  Queued, Paused, Finished, Problem ...), the progress bar, and the details on the left with the buttons grouped
   on the right (the main action filled, the others outlined).
 - **History:** four tiles with today's and the last 30 days' totals, then the two charts and the
   removed downloads, each in a card.
