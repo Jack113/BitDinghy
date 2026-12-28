@@ -2,7 +2,7 @@
 //! buttons, the green main button, quiet buttons and notice banners.
 //!
 //! They only draw; what a click does is decided in `main.rs`. All colors come from
-//! [`crate::brand::palette`], so they follow the dark or light look.
+//! [`crate::brand::palette`], so they follow the dark or light look and the chosen theme.
 
 use eframe::egui::{self, Color32, RichText, Sense, Stroke};
 
@@ -10,7 +10,7 @@ use crate::brand;
 
 /// The colors of the current look.
 pub fn palette(ui: &egui::Ui) -> brand::Palette {
-    brand::palette(ui.ctx().theme())
+    brand::palette(ui.ctx())
 }
 
 /// What a status badge or a banner means, which decides its color.
@@ -123,7 +123,7 @@ pub fn badge(ui: &mut egui::Ui, text: &str, tone: Tone) {
     painter.galley(rect.min + padding, galley, color);
 }
 
-/// The green main button (one per page: "Download", "Yes").
+/// The main button, in the theme's color (one per page: "Download", "Yes").
 pub fn primary_button(ui: &mut egui::Ui, text: &str) -> egui::Response {
     let palette = palette(ui);
     ui.add(
@@ -149,7 +149,7 @@ pub fn quiet_button(ui: &mut egui::Ui, text: &str) -> egui::Response {
 }
 
 /// One page button in the sidebar: a symbol, the page's name and an optional count on the right.
-/// The chosen page is drawn in green on a raised background.
+/// The chosen page is drawn in the theme's color on a raised background.
 pub fn nav_item(
     ui: &mut egui::Ui,
     selected: bool,
@@ -205,6 +205,42 @@ pub fn nav_item(
     }
     response.widget_info(|| {
         egui::WidgetInfo::selected(egui::WidgetType::Button, true, selected, label)
+    });
+    response.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+/// One theme to choose in Settings: a dot in its main color and its name. The chosen one has a
+/// raised background and an outline in its own color.
+pub fn theme_choice(ui: &mut egui::Ui, selected: bool, theme: brand::ThemeColor) -> egui::Response {
+    let palette = palette(ui);
+    let color = brand::palette_of(theme, ui.ctx().theme()).accent;
+    let name = ui.painter().layout_no_wrap(
+        theme.name().to_string(),
+        egui::FontId::proportional(13.0),
+        palette.text,
+    );
+    let dot = 6.0;
+    let size = egui::vec2(dot * 2.0 + 6.0 + name.size().x + 20.0, 26.0);
+    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+    let painter = ui.painter();
+    if selected || response.hovered() || response.has_focus() {
+        painter.rect_filled(rect, 13.0, palette.surface_raised);
+        painter.rect_stroke(
+            rect,
+            13.0,
+            Stroke::new(1.0, if selected { color } else { palette.border }),
+            egui::StrokeKind::Inside,
+        );
+    }
+    let middle = rect.center().y;
+    painter.circle_filled(egui::pos2(rect.min.x + 10.0 + dot, middle), dot, color);
+    let name_at = egui::pos2(
+        rect.min.x + 10.0 + dot * 2.0 + 6.0,
+        middle - name.size().y / 2.0,
+    );
+    painter.galley(name_at, name, palette.text);
+    response.widget_info(|| {
+        egui::WidgetInfo::selected(egui::WidgetType::RadioButton, true, selected, theme.name())
     });
     response.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
