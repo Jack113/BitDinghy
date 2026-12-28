@@ -111,10 +111,11 @@ fn user_choice_key(kind: Kind) -> &'static str {
 /// command (if one was found) mean.
 fn opener_from(progid: &str, command: Option<&str>) -> Opener {
     let exe = command.and_then(exe_in_any_command);
+    // The part after the last `\`. Not `Path::file_name`: it only knows Windows' paths on Windows,
+    // and the tests run on Linux too.
     let named = exe
         .as_deref()
-        .and_then(Path::file_name)
-        .map(|name| name.to_string_lossy().into_owned())
+        .and_then(|exe| exe.to_str()?.rsplit(['\\', '/']).next().map(str::to_string))
         .or_else(|| progid.strip_prefix(r"Applications\").map(str::to_string));
     let is_bitdinghy = progid == TORRENT_PROGID
         || progid == MAGNET_PROGID
