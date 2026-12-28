@@ -584,3 +584,4 @@ an honest note (`dinghy_core::ENCRYPTION_NOTE`) in the window's Settings and in 
 | M17 | Encryption: an honest note until librqbit has it |
 | M18 | Release preparation (version 0.1.0, workflow, notices) |
 | 0.2.0 | The redesigned window, color themes, "when a download is finished", staying awake, the icon next to the clock, the finished alert, Check for updates, the file filter; librqbit 9.1.0 |
+| 0.2.1 | Scoop and winget packages, a zip without a folder inside |

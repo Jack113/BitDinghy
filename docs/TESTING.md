@@ -3,6 +3,27 @@
 One section per feature, newest first. Only use content you are allowed to download. The links
 below are official, openly licensed Linux downloads.
 
+## Version 0.2.1
+
+About 5 minutes, on Windows. The Scoop and winget packages are tried on a real Windows computer at
+GitHub (`.github/workflows/packages.yml`); this checks the zip the way people use it.
+
+**Test 1: update by unzipping**
+- Do: close BitDinghy (also next to the clock). Right-click the new zip > **Extract All...**, choose
+  the folder your BitDinghy.exe is in, and let Windows replace the files.
+- You should see: no new folder inside it. Start BitDinghy: "Version 0.2.1" at the bottom left, and
+  your downloads and settings are still there.
+
+**Test 2: a new folder**
+- Do: unzip it to a new, empty folder and start `BitDinghy.exe` there.
+- You should see: an empty list, and a `data` folder next to the program. Delete the folder again.
+
+### Results
+
+| Test | Result |
+|---|---|
+| 1 to 2 | Not done yet |
+
 ## Version 0.2.0
 
 About 35 minutes, on Windows. The new engine and most features were already tested automatically and

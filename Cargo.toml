@@ -11,7 +11,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.2.0"
+version = "0.2.1"
 edition = "2024"
 # eframe 0.36 needs Rust 1.95, so that is our floor too.
 rust-version = "1.95"

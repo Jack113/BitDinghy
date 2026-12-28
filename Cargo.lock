@@ -643,7 +643,7 @@ checksum = "b71798fca2c1fe1086445a7258a4bc81e6e49dcd24c8d0dd9a1e57395b603f51"
 
 [[package]]
 name = "bitdinghy-app"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "dinghy-core",
  "eframe",
@@ -1220,7 +1220,7 @@ dependencies = [
 
 [[package]]
 name = "dinghy-cli"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "clap",
  "dinghy-core",
@@ -1233,7 +1233,7 @@ dependencies = [
 
 [[package]]
 name = "dinghy-core"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "directories",
  "librqbit",

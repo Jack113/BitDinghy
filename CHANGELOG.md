@@ -9,6 +9,10 @@ format is called out here.
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-28
+
+A small release: updating BitDinghy is simpler and safer.
+
 ### Added
 - **Install and update with Scoop**: `scoop bucket add bitdinghy https://github.com/Jack113/BitDinghy`,
   then `scoop install bitdinghy`. Your settings and downloads stay when you update.
