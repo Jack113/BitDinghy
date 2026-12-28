@@ -9,6 +9,16 @@ format is called out here.
 
 ## [Unreleased]
 
+This will be version 0.2.0.
+
+### Security
+- **A stranger could crash BitDinghy** by sending it one specially made message: the engine
+  (librqbit 9.0.1) had no limit on how deeply such data may be nested. librqbit 9.1.0 has one, and
+  fixes two more ways to crash it from outside. As far as we know it could only close the program,
+  not read or change anything. **Everyone on 0.1.0 should update.**
+- Other packages with security reports are updated too (SQLite, `url`, `serde_json`). None of
+  them could be reached from outside in BitDinghy, as far as we could find.
+
 ### Changed
 - **A redesigned window.** A sidebar with the three pages (Downloads, History, Settings), the
   total speeds and the version; each download on its own card with a colored status badge and
@@ -23,7 +33,19 @@ format is called out here.
 - A download stopped by a sharing limit now says "Stopped sharing, as chosen in Settings (...)".
 
 ### Added
-- **Light colors.** Settings > Look: Dark (the standard), Light, or Like Windows.
+- **Color themes.** Settings > Look: Green (the standard), Teal, Blue, Purple, Pink, Orange or
+  Gold, each with a dark or a light background, or like Windows.
+- **The computer stays awake** while something is downloading. The screen may still turn off, and
+  if nothing arrives for 10 minutes the computer may sleep. `dinghy get` does it too. Turn it off
+  in Settings, or with `dinghy settings set keep-awake off`.
+- **The taskbar button flashes** when a download finishes while you are in another program. No
+  pop-ups, no sounds; it can be turned off in Settings.
+- **Check for updates**, a button in Settings > About. It asks GitHub which version is the newest,
+  only when you press it. BitDinghy still never checks by itself, and it downloads and installs
+  nothing.
+- **A filter for long file lists.** The Files list of a torrent with more than 10 files has a box to
+  filter by name or folder, and buttons to tick or untick everything shown.
+- **Browse...** for the download folder, and **Open folder** on each download.
 - **What happens when a download is finished** (Settings > Sharing, or `dinghy settings set
   when-finished keep-sharing|stop|stop-after-check`): keep sharing it (the standard), stop it
   right away, or stop it once "Check files" finds it complete and correct.
@@ -33,11 +55,21 @@ format is called out here.
 - "Open folder" (the download folder) on the Downloads page, and "Open data folder" and a
   "Support BitDinghy" link (bitdinghy.com/support) in Settings > About.
 
+### Fixed
+- A setting changed with `dinghy settings set` while the window was open showed its old value on
+  the Settings page until the next start, and the window could even save the old value back.
+- A double-click on **Resume** could press **Share again**, which takes its place when a sharing
+  limit is already reached, and so free the download from the limits for good.
+- A magnet link or `.torrent` file opened from another program did nothing while BitDinghy was
+  minimized. The window now comes back and asks.
+- On Linux, closing BitDinghy while it was starting another program could make the next one say
+  "already running" for a moment.
+
 ### Saved formats
-- Three new settings: `look`, `asked_about_default_app` and `when_finished`. Each is only written
-  when it differs from the standard, so older settings files load unchanged; a value this version
-  doesn't know (written by a newer one) reads as the standard instead of making the file
-  unreadable. The download list is unchanged.
+- New settings: `theme`, `look`, `keep_awake`, `finished_alert`, `asked_about_default_app` and
+  `when_finished`. Each is only written when it differs from the standard, so older settings files
+  load unchanged; a word this version doesn't know (written by a newer one) reads as the standard
+  instead of making the file unreadable. The download list is unchanged.
 
 ## [0.1.0] - 2026-11-01
 

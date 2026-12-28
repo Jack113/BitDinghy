@@ -3,6 +3,84 @@
 One section per feature, newest first. Only use content you are allowed to download. The links
 below are official, openly licensed Linux downloads.
 
+## Version 0.2.0
+
+About 30 minutes, on Windows. The new engine and most features were already tested automatically and
+on a Linux screen; this checks what only a real Windows PC can show. The redesigned window itself
+passed on 2026-11-04 (next section).
+
+**Step 0: get ready**
+1. In the repo folder, on the branch with 0.2.0: `cargo build --release --bins`.
+2. Close BitDinghy. Copy `BitDinghy.exe` and `dinghy.exe` from `C:\cargo-target\release` over the
+   ones in `C:\Apps\BitDinghy`. Your list and settings there stay.
+3. `cargo run -p dinghy-core --example make_test_torrent`
+
+**Test 1: your downloads and settings survived**
+- Do: start `C:\Apps\BitDinghy\BitDinghy.exe`.
+- You should see: "Version 0.2.0" at the bottom left, and the same downloads and settings as before.
+
+**Test 2: a real download with the new engine**
+- Do: download a small official Linux torrent (for example Debian "netinst", about 700 MB, from
+  debian.org). While it runs: **Pause**, wait, **Resume**. Then close BitDinghy and start it again.
+- You should see: Pause answers quickly (write down how long it takes: it used to take up to 26
+  seconds), and after the restart the download carries on where it was.
+
+**Test 3: Windows stays awake**
+- Do: while it is still downloading, open PowerShell **as administrator** and run
+  `powercfg /requests`.
+- You should see: under `SYSTEM:` a line with `BitDinghy.exe`.
+- Do: pause the download and run it again.
+- You should see: `BitDinghy.exe` is gone from the list.
+
+**Test 4: the taskbar button flashes**
+- Do: resume the download, then click on another program (or minimize BitDinghy) until it is
+  finished.
+- You should see: BitDinghy's taskbar button flashes and stays colored until you click it. No sound.
+
+**Test 5: a link while BitDinghy is minimized**
+- Do: minimize BitDinghy. In your browser, click a magnet link (or double-click
+  `%TEMP%\bitdinghy-m6-test\queue-1.torrent`).
+- You should see: BitDinghy comes back and asks "Another program asked BitDinghy to open this.
+  Download it?" Press **Not now**.
+
+**Test 6: themes**
+- Do: Settings > **Look**. Click each of the seven themes, then try **Light** with one or two.
+- You should see: the whole window changes at once; the logo stays green. Look at **History** too:
+  the two lines in the charts are easy to tell apart. Keep the one you like.
+
+**Test 7: Browse and Open folder**
+- Do: Settings > Downloads > **Browse...**, choose any folder. Then press **Use the standard
+  folder** (or browse back to yours). On Downloads, press **Open folder** on a download's own card.
+- You should see: Windows' own folder window, starting in your current folder; "Saved: ..." along
+  the bottom; and Explorer opens that download's folder.
+
+**Test 8: the file filter**
+- Do: open a torrent with more than 10 files (any official one with many files). Press **Files**,
+  type part of a name in the filter box, press **Untick these**, then **Tick these**.
+- You should see: only matching files are listed, and only their ticks change.
+
+**Test 9: settings from the command line**
+- Do: leave the Settings page open. In a terminal: `C:\Apps\BitDinghy\dinghy.exe settings set
+  download-limit 500`, look at the page, then set it back to `none`.
+- You should see: the Download limit box changes to 500 and back to 0 within a few seconds.
+
+**Test 10: a double-click on Resume**
+- Do: Settings > Sharing > **Stop it right away**. On a finished download that says **Resume**
+  (press Pause first if needed), double-click **Resume**.
+- You should see: it ends as **Finished**, with **Share again** greyed out for a few seconds and not
+  pressed. Set Sharing back to the way you like it.
+
+**Test 11: Check for updates**
+- Do: Settings > About > **Check for updates**.
+- You should see: "You have the newest version (0.2.0)." (Before the release this is right too: the
+  newest one on GitHub is older.)
+
+### Results
+
+| Test | Result |
+|---|---|
+| 1 to 11 | Not done yet |
+
 ## The redesigned window (after v0.1.0)
 
 Data-free: the test torrent is one nobody shares, and its made-up files are already on your PC.

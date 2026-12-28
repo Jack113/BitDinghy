@@ -54,7 +54,7 @@ With the window open, `dinghy` adds to and controls the window's list.
 
 - Downloads from **magnet links**, **`.torrent` files** and **web links to `.torrent` files**
   (`https://` by default; plain `http://` only if you allow it).
-- **Choose which files** to download, at any time.
+- **Choose which files** to download, at any time, with a filter for long file lists.
 - **Pause, resume, remove** (keeping the files, or deleting only the files it downloaded); the
   list is kept between runs.
 - **Check files** on disk again, and **use files that are already there**.
@@ -62,7 +62,10 @@ With the window open, `dinghy` adds to and controls the window's list.
   optional **UPnP**.
 - **When a download is finished:** keep sharing it (the standard), stop it right away, or stop
   it once **Check files** finds it complete.
-- **Dark or light** colors, or like Windows.
+- **Seven color themes** (green, teal, blue, purple, pink, orange, gold), each dark or light, or
+  like Windows.
+- **Keeps the PC awake** while something is downloading, and **flashes the taskbar button** when a
+  download finishes (both can be turned off).
 - **Recommended settings** learned from your own downloads (it doesn't run speed tests).
 - **History**: speeds of the last ten minutes, daily totals for 30 days, removed downloads.
 - **Problems in plain language** (a full disk, a file another program holds, a FAT32 drive...).
@@ -76,8 +79,8 @@ With the window open, `dinghy` adds to and controls the window's list.
 
 - **Portable.** Settings and the download list live in a `data` folder next to the program.
 - **Built for privacy.** No tracking, no ads, no accounts, no automatic update checks. It's
-  designed to send only the BitTorrent traffic itself (and, when you give it one, the request for
-  a web link to a `.torrent` file). See the [privacy page](https://bitdinghy.com/privacy/).
+  designed to send only the BitTorrent traffic itself, and what you ask for: fetching a web link to
+  a `.torrent` file, or **Check for updates**, a button that asks GitHub which version is newest. See the [privacy page](https://bitdinghy.com/privacy/).
 - **Careful with your files.** Everything received from the internet is treated as untrusted. It's
   designed to write only inside the download folder you choose, and to refuse a download that
   would overwrite files it didn't download.

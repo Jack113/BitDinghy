@@ -496,10 +496,37 @@ finishes, and the torrent is taken straight back out.
   says so. The window and `dinghy settings set when-finished` change it while running
   (`Engine::set_when_finished`, channel `SetWhenFinished`).
 
+## What version 0.2.0 adds
+
+- **`App::logic` and `App::ui`.** eframe calls `ui` only while the window can be seen. Whatever has
+  to go on while it is minimized is in `logic`, about twice a second: links from other programs,
+  staying awake, the finished alert, and reading the settings again.
+- **Staying awake (`dinghy-core/src/awake.rs`).** `Keeper` decides from the snapshots: something is
+  being checked, or downloading with data in the last 10 minutes. On Windows it asks with
+  `SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED)`. Windows ties that to the thread
+  and forgets it when the thread ends, so nothing is left behind, even after a crash. The window
+  and `dinghy get` each keep one on their main thread. On Linux it does nothing yet.
+- **The finished alert (`bitdinghy-app/src/watch.rs`).** `FinishedWatch` counts downloads that go
+  from Downloading to Finished in this run, so ones that were already complete at the start are
+  no news.
+- **Check for updates (`dinghy-core/src/update.rs`).** GitHub's `releases/latest` address answers
+  with a redirect to the newest release's page. BitDinghy reads the version from that address
+  (only BitDinghy's own release pages count) and doesn't follow it, so nothing from the internet is
+  parsed. It runs only when the button is pressed, and doesn't say which version asks.
+- **Settings changed from outside.** The window reads `settings.toml` again every 2 seconds
+  (`Profile::refresh`, which never moves a damaged file aside: somebody may be editing it). Each box
+  on the Settings page then takes the new value, unless the person is changing that box.
+- **Themes (`bitdinghy-app/src/brand.rs`).** Each theme has a dark and a light palette with the
+  brand's lightness steps in another hue. The status colors and the logo are the same in all.
+- **A double-click counts once.** `watch::Presses` lets a download's main button rest for a moment
+  after a press, and "Share again" for 4 seconds after Resume, because another button may have
+  taken its place.
+
 ## Encryption (M17): not yet
 
 librqbit has no BitTorrent encryption (Message Stream Encryption) yet: its pull request
-ikatson/rqbit#633 was still open on 2026-10-11, and 9.0.1 is the newest release. So M17 only adds
+ikatson/rqbit#633 was still open on 2026-11-01, and 9.1.0, the newest release on 2026-12-28,
+doesn't have it. So M17 only adds
 an honest note (`dinghy_core::ENCRYPTION_NOTE`) in the window's Settings and in `dinghy settings`.
 `TODO.md` says what to do once upstream has it.
 
@@ -543,4 +570,4 @@ an honest note (`dinghy_core::ENCRYPTION_NOTE`) in the window's Settings and in 
 | M16 | Opening links and files from other programs |
 | M17 | Encryption: an honest note until librqbit has it |
 | M18 | Release preparation (version 0.1.0, workflow, notices) |
-| After 0.1.0 | The redesigned window, light colors, "when a download is finished" |
+| 0.2.0 | The redesigned window, color themes, "when a download is finished", staying awake, the finished alert, Check for updates, the file filter; librqbit 9.1.0 |
