@@ -16,6 +16,7 @@ ignore = [
     { id = "RUSTSEC-2026-0370", reason = "zvariant: 'unmaintained' only (no known vulnerability), merged into zbus 6. Linux only (D-Bus), via zbus 5 used by eframe 0.36's screen-reader support (accesskit_unix) and rfd's desktop portal; not built into the Windows programs. Revisit when eframe/accesskit and rfd move to zbus 6, and at the Linux port." },
     { id = "RUSTSEC-2026-0371", reason = "zbus_names: same as RUSTSEC-2026-0370 (merged into zbus 6; Linux only; no known vulnerability)." },
     { id = "RUSTSEC-2026-0372", reason = "zvariant_derive: same as RUSTSEC-2026-0370 (merged into zbus 6; Linux only; no known vulnerability)." },
+    { id = "RUSTSEC-2026-0724", reason = "zbus 5: a strange message on the desktop's D-Bus can cut the program off from it (screen reader and file dialog stop working; nothing worse). Fixed only in zbus 6.9, which eframe 0.36 (accesskit_unix) and rfd 0.17 don't use yet. Linux only; not built into the Windows programs. Revisit when they move to zbus 6, and at the Linux port." },
 ]
 
 [licenses]
