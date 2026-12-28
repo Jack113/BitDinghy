@@ -69,6 +69,9 @@ eframe = { version = "0.36", default-features = false, features = ["accesskit", 
 # The "Open .torrent file..." dialog: Windows' own file dialog (on Linux, the desktop portal, so no
 # GTK is needed). No default features: only the parts we use.
 rfd = { version = "0.17", default-features = false, features = ["xdg-portal"] }
+# Windows only: the icon next to the clock, for running on with the window closed. No default
+# features: those are only for Linux.
+tray-icon = { version = "0.28", default-features = false }
 # The history's charts (M14): speed over the last minutes and daily totals. The version made for
 # egui 0.36.
 egui_plot = "0.37"

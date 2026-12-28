@@ -5,8 +5,9 @@ below are official, openly licensed Linux downloads.
 
 ## Version 0.2.0
 
-About 30 minutes, on Windows. The new engine and most features were already tested automatically and
-on a Linux screen; this checks what only a real Windows PC can show. The redesigned window itself
+About 35 minutes, on Windows. The new engine and most features were already tested automatically and
+on a Linux screen (the icon next to the clock in Wine); this checks what only a real Windows PC can
+show. The redesigned window itself
 passed on 2026-11-04 (next section).
 
 **Step 0: get ready**
@@ -70,7 +71,24 @@ passed on 2026-11-04 (next section).
 - You should see: it ends as **Finished**, with **Share again** greyed out for a few seconds and not
   pressed. Set Sharing back to the way you like it.
 
-**Test 11: Check for updates**
+**Test 11: closing the window**
+- Do: press the X.
+- You should see: a question, "Keep BitDinghy running?" Press **Keep running**: the window goes away
+  and BitDinghy's icon is next to the clock (maybe behind the small arrow; drag it out if you like).
+- Do: rest the mouse on the icon; click it; press the X again; then start `BitDinghy.exe` again.
+- You should see: what it is doing ("Nothing downloading", or how many and how fast); the window
+  opens; it closes without a question; and starting it again opens the same window, not a second
+  one.
+- Do: start a small download, press the X, and wait until it is finished.
+- You should see: an orange dot on the icon, and "1 finished" when the mouse rests on it. Open the
+  window: the dot goes away.
+- Do: press the X once more, then right-click the icon > **Quit BitDinghy**.
+- You should see: the icon disappears within a few seconds, and BitDinghy isn't in Task Manager any
+  more.
+- Do: start it again and look at Settings > **Closing the window**.
+- You should see: "Keep BitDinghy running next to the clock" is chosen. Keep it or change it.
+
+**Test 12: Check for updates**
 - Do: Settings > About > **Check for updates**.
 - You should see: "You have the newest version (0.2.0)." (Before the release this is right too: the
   newest one on GitHub is older.)
@@ -79,7 +97,7 @@ passed on 2026-11-04 (next section).
 
 | Test | Result |
 |---|---|
-| 1 to 11 | Not done yet |
+| 1 to 12 | Not done yet |
 
 ## The redesigned window (after v0.1.0)
 

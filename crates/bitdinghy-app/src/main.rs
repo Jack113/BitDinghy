@@ -7,6 +7,9 @@
 mod brand;
 mod file_list;
 mod logo;
+// Only Windows has the icon so far; the rest of it goes unused elsewhere.
+#[cfg_attr(not(windows), allow(dead_code))]
+mod tray;
 mod watch;
 mod widgets;
 
@@ -22,7 +25,8 @@ use dinghy_core::display::{
 };
 use dinghy_core::input::{self, Input};
 use dinghy_core::settings::{
-    Look, MAX_ACTIVE_DOWNLOADS_LIMIT, MAX_SPEED_LIMIT_KIB, Settings, ThemeColor, WhenFinished,
+    CloseButton, Look, MAX_ACTIVE_DOWNLOADS_LIMIT, MAX_SPEED_LIMIT_KIB, Settings, ThemeColor,
+    WhenFinished,
 };
 use dinghy_core::{
     DayTotal, DownloadId, DownloadSnapshot, DownloadStatus, Engine, FileChoice, Move, Profile,
@@ -366,6 +370,16 @@ fn sharing_limits_text(ratio_percent: u32, minutes: u32) -> String {
     }
 }
 
+/// The choices for the X button, as the Settings page shows them.
+const CLOSE_BUTTON_CHOICES: [(CloseButton, &str); 3] = [
+    (
+        CloseButton::KeepRunning,
+        "Keep BitDinghy running next to the clock (downloads go on)",
+    ),
+    (CloseButton::Quit, "Quit BitDinghy"),
+    (CloseButton::Ask, "Ask me the next time"),
+];
+
 const COLORS_SAVED: &str = "Saved: the new colors are used from now on.";
 
 /// The line along the bottom of the Settings page after a change: `saved`, or what went wrong.
@@ -611,12 +625,45 @@ struct BitDinghyApp {
     finished_watch: watch::FinishedWatch,
     /// Keeps Windows awake while something is downloading.
     keeper: awake::Keeper,
+    /// The icon next to the clock, while the window should keep running when it is closed.
+    tray: Option<tray::Tray>,
+    /// The window is closed, with only that icon showing.
+    hidden: bool,
+    /// Quit was chosen: closing the window really stops BitDinghy now.
+    quitting: bool,
+    /// The X was pressed for the first time: "keep running, or quit?" is showing.
+    asking_about_close: bool,
+    /// Downloads that finished since the window was last looked at (the dot on the icon).
+    finished_unseen: usize,
     /// "Check for updates": the question on its way, and the last answer.
     asking_for_update: Option<tokio::task::JoinHandle<dinghy_core::Result<update::Answer>>>,
     update_answer: Option<Result<update::Answer, String>>,
     /// The answer to a question in a banner (the message, and whether it is an error), shown
     /// until the person presses OK.
     notice: Option<(String, bool)>,
+}
+
+/// What pressing the window's X does right now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum OnClose {
+    Quit,
+    /// Close the window but keep running, with the icon next to the clock.
+    Hide,
+    /// Ask the person which of the two, once.
+    Ask,
+}
+
+/// Decides what the X does. `can_hide`: this system has a place for the icon, and the engine runs
+/// (without it there is nothing to keep running). `asking`: the question is already showing, so
+/// a second press on the X means "just quit".
+fn on_close(choice: CloseButton, can_hide: bool, quitting: bool, asking: bool) -> OnClose {
+    match choice {
+        _ if quitting || !can_hide => OnClose::Quit,
+        CloseButton::Quit => OnClose::Quit,
+        CloseButton::KeepRunning => OnClose::Hide,
+        CloseButton::Ask if asking => OnClose::Quit,
+        CloseButton::Ask => OnClose::Ask,
+    }
 }
 
 /// How often the window looks at the downloads for things to do beside drawing (see `logic`).
@@ -752,6 +799,11 @@ impl BitDinghyApp {
             presses: watch::Presses::default(),
             finished_watch: watch::FinishedWatch::default(),
             keeper: awake::Keeper::default(),
+            tray: None,
+            hidden: false,
+            quitting: false,
+            asking_about_close: false,
+            finished_unseen: 0,
             asking_for_update: None,
             update_answer: None,
             channel_problem,
@@ -1267,6 +1319,8 @@ impl BitDinghyApp {
         let mut change_theme = None;
         let mut change_keep_awake = None;
         let mut change_finished_alert = None;
+        let mut change_close_button = None;
+        let mut quit = false;
         let mut browse = false;
         let mut change_when_finished = None;
         let fastest = self
@@ -1537,6 +1591,25 @@ impl BitDinghyApp {
                 });
                 ui.add_space(8.0);
 
+                if tray::AVAILABLE {
+                    card(ui, |ui| {
+                        card_title(ui, "Closing the window");
+                        let now = self.profile.settings().close_button;
+                        for (choice, label) in CLOSE_BUTTON_CHOICES {
+                            if ui.radio(now == choice, label).clicked() && now != choice {
+                                change_close_button = Some(choice);
+                            }
+                        }
+                        ui.small(
+                            "While it keeps running, click its icon to open the window again, or \
+                             right-click it to quit. Windows may keep the icon behind the small \
+                             arrow next to the clock; you can drag it out.",
+                        );
+                        quit |= quiet_button(ui, "Quit BitDinghy now").clicked();
+                    });
+                    ui.add_space(8.0);
+                }
+
                 card(ui, |ui| {
                     card_title(ui, "Look");
                     let now = self.profile.settings().look;
@@ -1652,6 +1725,21 @@ impl BitDinghyApp {
                     "The taskbar button no longer flashes when a download finishes."
                 },
             ));
+        }
+        if let Some(choice) = change_close_button {
+            self.settings_message = Some(said_saved(
+                self.profile.set_close_button(choice),
+                match choice {
+                    CloseButton::Ask => "BitDinghy asks the next time you close the window.",
+                    CloseButton::KeepRunning => {
+                        "Closing the window keeps BitDinghy running next to the clock, from now on."
+                    }
+                    CloseButton::Quit => "Closing the window quits BitDinghy, from now on.",
+                },
+            ));
+        }
+        if quit {
+            self.quit(ui.ctx());
         }
         if browse {
             // Windows' own dialog, starting in the folder in the box. The window waits meanwhile.
@@ -1921,16 +2009,127 @@ impl BitDinghyApp {
 impl BitDinghyApp {
     /// Links from other programs (a browser, Explorer): a new one brings the window to the front,
     /// also when it was minimized, and the person is asked (see `draw_offer`).
+    /// The same when BitDinghy.exe is started again: the window that is already open comes up.
     fn take_offers(&mut self, ctx: &egui::Context, engine: &Engine) {
+        let started_again = engine.take_show_window();
         let arrived = engine.take_offers();
-        if arrived.is_empty() {
-            return;
+        if started_again || !arrived.is_empty() {
+            self.show_window(ctx);
+        }
+        self.offers.extend(arrived);
+    }
+
+    /// Brings the window to the front: also when it was minimized, or closed with only its icon
+    /// next to the clock.
+    fn show_window(&mut self, ctx: &egui::Context) {
+        if self.hidden {
+            self.hidden = false;
+            ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
         }
         if ctx.input(|input| input.viewport().minimized) == Some(true) {
             ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
         }
         ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
-        self.offers.extend(arrived);
+    }
+
+    /// Closes the window but keeps running, with the icon next to the clock. If there can't be an
+    /// icon, the window is minimized instead: BitDinghy never runs without anything to see.
+    fn hide_window(&mut self, ctx: &egui::Context) {
+        self.sync_tray(ctx, true);
+        if self.tray.is_some() {
+            self.hidden = true;
+            ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
+        } else {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
+        }
+    }
+
+    /// Really stops BitDinghy (the X button may only close the window).
+    fn quit(&mut self, ctx: &egui::Context) {
+        self.quitting = true;
+        ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+    }
+
+    /// The X was pressed (or Alt+F4, or Close on the taskbar button).
+    fn close_requested(&mut self, ctx: &egui::Context) {
+        let can_hide = tray::AVAILABLE && self.engine.is_ok();
+        let choice = self.profile.settings().close_button;
+        match on_close(choice, can_hide, self.quitting, self.asking_about_close) {
+            OnClose::Quit => {}
+            OnClose::Hide => {
+                ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+                self.hide_window(ctx);
+            }
+            OnClose::Ask => {
+                ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+                self.asking_about_close = true;
+                self.show_window(ctx);
+            }
+        }
+    }
+
+    /// Shows or removes the icon next to the clock, as chosen. `now`: it is needed right away.
+    fn sync_tray(&mut self, ctx: &egui::Context, now: bool) {
+        let wanted = tray::AVAILABLE
+            && self.engine.is_ok()
+            && (now
+                || self.hidden
+                || self.profile.settings().close_button == CloseButton::KeepRunning);
+        if !wanted {
+            self.tray = None;
+        } else if self.tray.is_none() {
+            self.tray = tray::Tray::new(ctx);
+        }
+    }
+
+    /// The first time the X is pressed: keep running, or quit? The answer is remembered.
+    fn draw_close_question(&mut self, ui: &mut egui::Ui) {
+        if !self.asking_about_close {
+            return;
+        }
+        let mut answer = None;
+        let mut cancel = false;
+        let modal = egui::Modal::new(egui::Id::new("closing-the-window")).show(ui.ctx(), |ui| {
+            ui.set_width(400.0);
+            card_title(ui, "Keep BitDinghy running?");
+            ui.add_space(4.0);
+            ui.label(
+                "With the window closed, your downloads can go on. BitDinghy then waits next to \
+                 the clock: click its icon to open it again, or right-click it to quit.",
+            );
+            ui.add_space(4.0);
+            ui.small(
+                "Windows may keep the icon behind the small arrow next to the clock. BitDinghy \
+                 remembers your answer; you can change it in Settings.",
+            );
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                if primary_button(ui, "Keep running").clicked() {
+                    answer = Some(CloseButton::KeepRunning);
+                }
+                if button(ui, "Quit").clicked() {
+                    answer = Some(CloseButton::Quit);
+                }
+                cancel = quiet_button(ui, "Cancel").clicked();
+            });
+        });
+        // Also Esc, or a click beside it.
+        if cancel || modal.should_close() {
+            self.asking_about_close = false;
+        }
+        let Some(choice) = answer else {
+            return;
+        };
+        self.asking_about_close = false;
+        // The answer counts now, even if it can't be remembered (then it is asked again).
+        if let Err(error) = self.profile.set_close_button(choice) {
+            self.settings_message = Some((error.to_string(), true));
+        }
+        if choice == CloseButton::KeepRunning {
+            self.hide_window(ui.ctx());
+        } else {
+            self.quit(ui.ctx());
+        }
     }
 
     /// Keeps Windows awake while something is downloading, and flashes the taskbar button when a
@@ -1940,7 +2139,18 @@ impl BitDinghyApp {
         let settings = self.profile.settings();
         self.keeper.update(settings.keep_awake, &downloads, now);
         let finished = self.finished_watch.newly_finished(&downloads);
-        if finished > 0 && settings.finished_alert && !ctx.input(|input| input.raw.focused) {
+        let looking = !self.hidden && ctx.input(|input| input.raw.focused);
+        if looking || !settings.finished_alert {
+            self.finished_unseen = 0;
+        } else {
+            self.finished_unseen += finished;
+        }
+        if let Some(tray) = &mut self.tray {
+            let text = tray::hover_text(&downloads, self.finished_unseen);
+            tray.update(text, self.finished_unseen > 0);
+        }
+        // With the window closed there is no taskbar button; the dot on the icon says it then.
+        if finished > 0 && settings.finished_alert && !looking && !self.hidden {
             // Windows flashes the button a few times and leaves it colored until the window is
             // looked at.
             ctx.send_viewport_cmd(egui::ViewportCommand::RequestUserAttention(
@@ -1951,15 +2161,31 @@ impl BitDinghyApp {
 }
 
 impl eframe::App for BitDinghyApp {
-    /// What has to go on while the window is minimized too, when `ui` below isn't called.
+    /// What has to go on while the window is minimized or closed too, when `ui` below isn't
+    /// called.
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         ctx.request_repaint_after(LOOK_EVERY);
+        if ctx.input(|input| input.viewport().close_requested()) {
+            self.close_requested(ctx);
+        }
+        for click in self
+            .tray
+            .as_ref()
+            .map(tray::Tray::clicks)
+            .unwrap_or_default()
+        {
+            match click {
+                tray::Click::Open => self.show_window(ctx),
+                tray::Click::Quit => self.quit(ctx),
+            }
+        }
         let now = Instant::now();
         // It is also called for every picture drawn, which is far more often than needed.
         if now.duration_since(self.last_look) < LOOK_EVERY / 2 {
             return;
         }
         self.last_look = now;
+        self.sync_tray(ctx, false);
         if let Some(engine) = self.engine.as_ref().ok().cloned() {
             self.take_offers(ctx, &engine);
             self.watch_downloads(ctx, &engine, now);
@@ -1995,6 +2221,7 @@ impl eframe::App for BitDinghyApp {
         let mut count = 0;
         self.follow_settings(ui.ctx());
         self.collect_update();
+        self.draw_close_question(ui);
         if let Some(engine) = &engine {
             if !dropped.is_empty() {
                 self.page = Page::Downloads;
@@ -2037,15 +2264,17 @@ impl eframe::App for BitDinghyApp {
 
     /// Called when the window closes: stop sharing and close connections tidily.
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        self.tray = None;
         if let Ok(engine) = &self.engine {
             shut_down(&self.runtime, engine);
         }
     }
 }
 
-/// Gives a link to the BitDinghy window that is already open, if there is one. Returns whether
-/// it was handled (given, or refused with a message shown).
-fn hand_to_open_window(data_dir: &Path, link: &str) -> bool {
+/// Gives a link to the BitDinghy that is already running, if there is one; without a link, asks it
+/// to come to the front (its window may be closed, with only the icon next to the clock). Returns
+/// whether it was handled (done, or refused with a message shown).
+fn hand_to_open_window(data_dir: &Path, link: Option<&str>) -> bool {
     let Ok(runtime) = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -2055,13 +2284,13 @@ fn hand_to_open_window(data_dir: &Path, link: &str) -> bool {
     let address = remote::Address::for_data_dir(data_dir);
     let answer = runtime.block_on(async {
         let mut window = remote::Client::connect(&address).await.ok()??;
-        Some(
-            window
-                .ask(remote::Command::Offer {
-                    link: link.to_string(),
-                })
-                .await,
-        )
+        let command = match link {
+            Some(link) => remote::Command::Offer {
+                link: link.to_string(),
+            },
+            None => remote::Command::Show,
+        };
+        Some(window.ask(command).await)
     });
     match answer {
         None => false,
@@ -2524,11 +2753,12 @@ fn main() -> eframe::Result {
         .map(|dir| dir.path().to_path_buf());
     dinghy_core::crash::install("BitDinghy", data_dir.clone());
 
-    // Started by Windows with a magnet link or a .torrent file (M16): if a BitDinghy window is
-    // already open, hand the link to it (it asks the person) and stop here.
+    // If BitDinghy is already running, its window comes to the front and this one stops here.
+    // Started by Windows with a magnet link or a .torrent file (M16), it hands that over first
+    // (the open window asks the person).
     let opened_with = std::env::args().nth(1).filter(|arg| !arg.trim().is_empty());
-    if let (Some(link), Some(data_dir)) = (&opened_with, &data_dir)
-        && hand_to_open_window(data_dir, link)
+    if let Some(data_dir) = &data_dir
+        && hand_to_open_window(data_dir, opened_with.as_deref())
     {
         return Ok(());
     }
@@ -2932,6 +3162,24 @@ mod tests {
         assert_eq!(shown, 700);
         follow(&mut shown, 600, 700); // and saved
         assert_eq!(shown, 700);
+    }
+
+    #[test]
+    fn the_x_asks_once_and_then_does_what_was_chosen() {
+        use CloseButton::{Ask, KeepRunning};
+        assert_eq!(on_close(Ask, true, false, false), OnClose::Ask);
+        assert_eq!(on_close(KeepRunning, true, false, false), OnClose::Hide);
+        assert_eq!(
+            on_close(CloseButton::Quit, true, false, false),
+            OnClose::Quit
+        );
+        // Pressed again while the question is showing: just quit.
+        assert_eq!(on_close(Ask, true, false, true), OnClose::Quit);
+        // Quit in the icon's menu, no place for an icon, or no engine: always quit.
+        for choice in [Ask, KeepRunning, CloseButton::Quit] {
+            assert_eq!(on_close(choice, true, true, false), OnClose::Quit);
+            assert_eq!(on_close(choice, false, false, false), OnClose::Quit);
+        }
     }
 
     #[test]

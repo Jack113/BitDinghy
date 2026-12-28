@@ -100,6 +100,52 @@ pub struct Settings {
     /// front (added in 0.2.0; on unless turned off).
     #[serde(skip_serializing_if = "is_true")]
     pub finished_alert: bool,
+    /// What closing the window does (added in 0.2.0): ask, the first time; then keep running next
+    /// to the clock, or quit.
+    #[serde(skip_serializing_if = "CloseButton::is_standard")]
+    pub close_button: CloseButton,
+}
+
+/// What the window's X button does.
+///
+/// Saved as a word, like [`Look`]; a word this version doesn't know reads as "ask".
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(from = "String", into = "String")]
+pub enum CloseButton {
+    /// The person hasn't chosen yet: the window asks.
+    #[default]
+    Ask,
+    /// The window disappears and downloads go on, with an icon next to the clock.
+    KeepRunning,
+    /// BitDinghy stops.
+    Quit,
+}
+
+impl CloseButton {
+    fn is_standard(&self) -> bool {
+        *self == CloseButton::Ask
+    }
+}
+
+impl From<String> for CloseButton {
+    fn from(word: String) -> Self {
+        match word.as_str() {
+            "keep-running" => CloseButton::KeepRunning,
+            "quit" => CloseButton::Quit,
+            _ => CloseButton::Ask,
+        }
+    }
+}
+
+impl From<CloseButton> for String {
+    fn from(choice: CloseButton) -> Self {
+        match choice {
+            CloseButton::Ask => "ask",
+            CloseButton::KeepRunning => "keep-running",
+            CloseButton::Quit => "quit",
+        }
+        .to_string()
+    }
 }
 
 /// What happens when a download is finished (every piece is checked as it arrives, so a finished
@@ -322,6 +368,7 @@ impl Default for Settings {
             theme: ThemeColor::Green,
             keep_awake: true,
             finished_alert: true,
+            close_button: CloseButton::Ask,
         }
     }
 }
@@ -866,6 +913,26 @@ mod tests {
         };
         store.save(&settings).unwrap();
         assert_eq!(store.load().settings, settings);
+    }
+
+    #[test]
+    fn what_the_close_button_does_is_remembered_and_asked_at_first() {
+        let work = tempfile::tempdir().unwrap();
+        let store = store_in(work.path());
+        assert_eq!(store.load().settings.close_button, CloseButton::Ask);
+        for choice in [CloseButton::KeepRunning, CloseButton::Quit] {
+            let settings = Settings {
+                close_button: choice,
+                ..Settings::default()
+            };
+            store.save(&settings).unwrap();
+            assert_eq!(store.load().settings.close_button, choice);
+        }
+        store.save(&Settings::default()).unwrap();
+        let text = std::fs::read_to_string(store.path()).unwrap();
+        assert!(!text.contains("close_button"), "{text}");
+        std::fs::write(store.path(), "close_button = \"explode\"\n").unwrap();
+        assert_eq!(store.load().settings.close_button, CloseButton::Ask);
     }
 
     #[test]

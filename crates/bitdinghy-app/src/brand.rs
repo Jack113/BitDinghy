@@ -296,6 +296,12 @@ pub fn texture_from_png(
     Some(ctx.load_texture(name, image, egui::TextureOptions::LINEAR))
 }
 
+/// A picture's RGBA bytes, width and height, for the icon next to the clock.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn decode_png_bytes(bytes: &[u8]) -> Option<(Vec<u8>, u32, u32)> {
+    decode_png(bytes).map(|picture| (picture.pixels, picture.width, picture.height))
+}
+
 /// For tests elsewhere in the program: a picture's width, height and RGBA bytes.
 #[cfg(test)]
 pub fn decode_png_for_tests(bytes: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
