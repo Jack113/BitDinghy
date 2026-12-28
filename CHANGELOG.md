@@ -33,6 +33,11 @@ This will be version 0.2.0.
 - A download stopped by a sharing limit now says "Stopped sharing, as chosen in Settings (...)".
 
 ### Added
+- **Keep running with the window closed.** The first time you press the X, BitDinghy asks: keep
+  running, or quit? Kept running, downloads go on and BitDinghy waits as an icon next to the clock:
+  click it to open the window, right-click it to quit, and rest the mouse on it to see what is
+  going on. An orange dot on it means a download finished. Settings > **Closing the window**
+  changes the choice, and has a button to quit.
 - **Color themes.** Settings > Look: Green (the standard), Teal, Blue, Purple, Pink, Orange or
   Gold, each with a dark or a light background, or like Windows.
 - **The computer stays awake** while something is downloading. The screen may still turn off, and
@@ -62,14 +67,20 @@ This will be version 0.2.0.
   limit is already reached, and so free the download from the limits for good.
 - A magnet link or `.torrent` file opened from another program did nothing while BitDinghy was
   minimized. The window now comes back and asks.
+- Starting BitDinghy while it was already running opened a second window that only said so. Now the
+  first window comes to the front.
+- `dinghy` crashed if Windows couldn't say who made the channel to the open window. It now refuses
+  that channel with a message.
 - On Linux, closing BitDinghy while it was starting another program could make the next one say
   "already running" for a moment.
 
 ### Saved formats
-- New settings: `theme`, `look`, `keep_awake`, `finished_alert`, `asked_about_default_app` and
-  `when_finished`. Each is only written when it differs from the standard, so older settings files
+- New settings: `theme`, `look`, `keep_awake`, `finished_alert`, `close_button`,
+  `asked_about_default_app` and `when_finished`. Each is only written when it differs from the standard, so older settings files
   load unchanged; a word this version doesn't know (written by a newer one) reads as the standard
   instead of making the file unreadable. The download list is unchanged.
+- The messages between `dinghy` and the window are version 3, so use the `dinghy.exe` that came
+  with your `BitDinghy.exe`.
 
 ## [0.1.0] - 2026-11-01
 

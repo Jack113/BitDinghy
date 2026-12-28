@@ -878,6 +878,8 @@ pub struct Engine {
     /// Links another program asked to open (a browser, Explorer: M16), waiting for the person to
     /// say yes in the window. Nothing is added until then.
     offers: Mutex<Vec<String>>,
+    /// BitDinghy was started a second time: the open window should come to the front.
+    show_window: AtomicBool,
 }
 
 impl Engine {
@@ -1048,6 +1050,7 @@ impl Engine {
             download_dir,
             next_id: AtomicU64::new(1),
             offers: Mutex::new(Vec::new()),
+            show_window: AtomicBool::new(false),
         };
         if config.restore_saved {
             engine.restore_saved();
@@ -1282,6 +1285,16 @@ impl Engine {
     /// The links offered since the last call (for the window to ask about).
     pub fn take_offers(&self) -> Vec<String> {
         std::mem::take(&mut *lock(&self.offers))
+    }
+
+    /// BitDinghy.exe was started again while the window is open, or hidden next to the clock.
+    pub fn ask_to_show_window(&self) {
+        self.show_window.store(true, Ordering::SeqCst);
+    }
+
+    /// Whether the window should come to the front, once per [`Engine::ask_to_show_window`].
+    pub fn take_show_window(&self) -> bool {
+        self.show_window.swap(false, Ordering::SeqCst)
     }
 
     pub fn set_allow_http_links(&self, allow: bool) {

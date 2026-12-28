@@ -157,6 +157,11 @@ impl Profile {
         self.change(|settings| settings.finished_alert = finished_alert)
     }
 
+    /// Remembers what the window's X button does.
+    pub fn set_close_button(&mut self, choice: crate::settings::CloseButton) -> Result<()> {
+        self.change(|settings| settings.close_button = choice)
+    }
+
     /// Remembers that the window has asked once about opening links with BitDinghy.
     pub fn set_asked_about_default_app(&mut self) -> Result<()> {
         self.change(|settings| settings.asked_about_default_app = true)

@@ -14,6 +14,7 @@ the programs** do with it.
 | The website's animated logo (`static/brand/horizontal-logo-dark-animated.svg` in the website repository) | The moving logo at the top of the sidebar | Cut into five still drawings in `tools/logo-layers/*.svg` (same shapes and colors); `tools/make-logo-layers.ps1` turns them into `crates/bitdinghy-app/assets/logo/*.png` with Edge, and `crates/bitdinghy-app/src/logo.rs` moves them the way the SVG does (egui can't play an SVG's own animation). The name "BitDinghy" beside it is drawn as text |
 | Inter (Regular and SemiBold, version 4.1, from github.com/rsms/inter) | All text in the window | `crates/bitdinghy-app/assets/fonts/`, with its licence; listed in `THIRD-PARTY-NOTICES.html` through `about.hbs` |
 | `assets/icons/windows-app-icon-256.png` | The window's title-bar and taskbar icon | Compiled into the program and decoded at start |
+| `assets/icons/favicon-32x32.png` | The icon next to the clock | Compiled in; `tray.rs` draws the orange "finished" dot on it |
 | `assets/icons/windows-app.ico` | The icon of `BitDinghy.exe` and `dinghy.exe` in Explorer | Embedded by each program's `build.rs` (Windows builds only) |
 | (from `Cargo.toml`) | Product name, description, version, copyright on the file's **Details** tab | Also set by `build.rs`. Code signing later requires these |
 

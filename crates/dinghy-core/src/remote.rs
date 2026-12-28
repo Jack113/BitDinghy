@@ -35,7 +35,8 @@ use crate::file_choice::FileChoice;
 /// Version 2 (M6 and later, not released before): choosing files (`Files`, `ChooseFiles`), file
 /// counts in each download, `Check`, `use_existing_files` on `Add`, `Move`, `SetMaxActiveDownloads`
 /// and the `Queued` status.
-pub const PROTOCOL_VERSION: u32 = 2;
+/// Version 3 (0.2.0): new requests `SetWhenFinished` and `Show`.
+pub const PROTOCOL_VERSION: u32 = 3;
 
 /// The longest message accepted, in bytes. A list of hundreds of downloads fits easily.
 pub const MAX_MESSAGE_BYTES: usize = 4 * 1024 * 1024;
@@ -112,6 +113,9 @@ pub enum Command {
     Offer {
         link: String,
     },
+    /// BitDinghy.exe was started again: the window comes to the front (also when it was hidden,
+    /// with only its icon next to the clock).
+    Show,
     /// Change the sharing limits (ratio in percent, minutes; 0: none), for this run.
     SetSharingLimits {
         ratio_percent: u32,
@@ -427,6 +431,12 @@ async fn answer_or_problem(
                 name: String::new(),
             }
         }
+        Command::Show => {
+            engine.ask_to_show_window();
+            Reply::Changed {
+                name: String::new(),
+            }
+        }
         Command::SetSharingLimits {
             ratio_percent,
             minutes,
@@ -687,9 +697,14 @@ mod platform {
             if status != 0 {
                 return Err(std::io::Error::from_raw_os_error(status as i32));
             }
-            let bytes = sid_bytes(owner);
+            // Windows may answer that nobody owns it. Then it isn't known to be ours either.
+            let bytes = if owner.is_null() {
+                Err(std::io::Error::other("Windows doesn't say who made it"))
+            } else {
+                Ok(sid_bytes(owner))
+            };
             LocalFree(descriptor);
-            Ok(bytes)
+            bytes
         }
     }
 
@@ -1034,6 +1049,23 @@ mod tests {
             answers[8]
         );
         assert!(engine.snapshot().is_empty());
+        engine.shutdown().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn starting_bitdinghy_again_brings_the_window_up_once() {
+        let work = tempfile::tempdir().unwrap();
+        let engine = offline_engine(work.path()).await;
+        assert!(!engine.take_show_window());
+        let show = serde_json::to_string(&Request {
+            version: PROTOCOL_VERSION,
+            command: Command::Show,
+        })
+        .unwrap();
+        let answers = exchange(&engine, &[&show]).await;
+        assert!(answers[0].contains("changed"), "{answers:?}");
+        assert!(engine.take_show_window());
+        assert!(!engine.take_show_window(), "only once");
         engine.shutdown().await;
     }
 

@@ -22,12 +22,10 @@ project is built **one feature at a time**.
 - The privacy page: BitDinghy now has a **Check for updates** button that asks GitHub, only when
   pressed (GitHub sees the internet address, as for any web page).
 - The roadmap (light theme and update button are done), the guide (themes, staying awake, the
-  finished alert, the file filter, Browse) and new screenshots.
+  icon next to the clock, the finished alert, the file filter, Browse) and new screenshots.
 - Tell people on 0.1.0 to update: it has a crash that strangers can cause (see the changelog).
 
 ## Next (v0.3.0)
-- **Run in the tray** (the owner's choice, 2026-12-28): closing the window keeps downloads going
-  from an icon next to the clock. Needs a new package and changes what the X button does.
 - eframe 0.36 to 0.38 together with egui_plot (0.38 is made for a newer egui, so Dependabot's pull
   request for egui_plot alone can't go in). That may also bring zbus 6, which ends four
   exceptions in `deny.toml`.
@@ -38,7 +36,14 @@ project is built **one feature at a time**.
   9.1.0) always opens an IPv6 socket for UDP trackers. Not checked on Windows, where IPv6 sockets
   normally still work when it is turned off for a network. Worth reporting upstream: it should
   fall back to IPv4 (9.1.0 has an `ipv4_only` option, but not for this socket).
-- Staying awake and the hidden mark are Windows only; add both with the Linux port.
+- Staying awake, the icon next to the clock and the hidden mark are Windows only; add them with the
+  Linux port (`tray-icon` can do Linux, with extra libraries).
+- Starting with Windows (hidden, next to the clock) would fit now that BitDinghy can run closed.
+  Not planned until somebody asks.
+- **Testing in Wine works** (Windows programs on Linux, cross-built for `x86_64-pc-windows-gnu`),
+  with three gaps of Wine's own: a pipe has no owner there (so `dinghy` refuses the window), clicks
+  on the icon aren't passed on (`Shell_NotifyIconGetRect` is missing), and its desktop's taskbar
+  doesn't draw icons.
 
 ## Found in the big guided test (2026-10-11 to 2026-10-14)
 - librqbit can take many seconds to pause a busy download (26 s measured at 200 KiB/s; usually

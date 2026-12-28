@@ -64,6 +64,7 @@ With the window open, `dinghy` adds to and controls the window's list.
   it once **Check files** finds it complete.
 - **Seven color themes** (green, teal, blue, purple, pink, orange, gold), each dark or light, or
   like Windows.
+- **Keeps running with the window closed**, as an icon next to the clock, if you want it to.
 - **Keeps the PC awake** while something is downloading, and **flashes the taskbar button** when a
   download finishes (both can be turned off).
 - **Recommended settings** learned from your own downloads (it doesn't run speed tests).

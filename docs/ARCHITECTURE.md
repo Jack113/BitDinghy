@@ -193,7 +193,7 @@ finishes, and the torrent is taken straight back out.
         |                                                 |
         |  1. is a window listening on this data          |  listens on a channel named
         |     folder's channel?                           |  after its data folder
-        |---- one JSON line: {"version":2,"command":..} ->|
+        |---- one JSON line: {"version":3,"command":..} ->|
         |<--- one JSON line: the answer ------------------|  same engine calls as its buttons
         |
         +-- nobody listening: work alone, as before (own engine, or the saved list)
@@ -509,6 +509,15 @@ finishes, and the torrent is taken straight back out.
 - **The finished alert (`bitdinghy-app/src/watch.rs`).** `FinishedWatch` counts downloads that go
   from Downloading to Finished in this run, so ones that were already complete at the start are
   no news.
+- **The icon next to the clock (`bitdinghy-app/src/tray.rs`, Windows only).** Drawn with the
+  `tray-icon` package. `on_close` decides what the X does: quit, hide the window (eframe's
+  `CancelClose` and `Visible(false)`; `logic` keeps running), or ask, the first time
+  (`close_button` in the settings). If there can't be an icon, the window is minimized instead, so
+  BitDinghy never runs without anything to see. Clicks go into one queue for the whole program,
+  because the package takes a click handler only once.
+- **Started a second time.** `BitDinghy.exe` first asks the one that is already running to show its
+  window (channel request `Show`, or `Offer` with a link) and then stops. That is also the way back
+  if the icon ever goes missing.
 - **Check for updates (`dinghy-core/src/update.rs`).** GitHub's `releases/latest` address answers
   with a redirect to the newest release's page. BitDinghy reads the version from that address
   (only BitDinghy's own release pages count) and doesn't follow it, so nothing from the internet is
@@ -570,4 +579,4 @@ an honest note (`dinghy_core::ENCRYPTION_NOTE`) in the window's Settings and in 
 | M16 | Opening links and files from other programs |
 | M17 | Encryption: an honest note until librqbit has it |
 | M18 | Release preparation (version 0.1.0, workflow, notices) |
-| 0.2.0 | The redesigned window, color themes, "when a download is finished", staying awake, the finished alert, Check for updates, the file filter; librqbit 9.1.0 |
+| 0.2.0 | The redesigned window, color themes, "when a download is finished", staying awake, the icon next to the clock, the finished alert, Check for updates, the file filter; librqbit 9.1.0 |
